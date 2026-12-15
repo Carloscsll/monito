@@ -750,7 +750,7 @@ async function createSubmit() {
 const svgI = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const ICON = { letter: svgI('<rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="M4 7.5l8 6 8-6"/>'), photo: svgI('<rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M21 15.5l-5-4.5-9 8"/>'),
   audio: svgI('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21"/>'), video: svgI('<rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5l5-3v9l-5-3z"/>'), up: svgI('<path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/>') };
-const KINDS = [['letter', 'Carta', 0], ['photo', 'Foto', 15], ['audio', 'Audio', 19], ['video', 'Video', 35]];
+const KINDS = [['letter', 'Carta', 0], ['photo', 'Foto', 10], ['audio', 'Audio', 15], ['video', 'Video', 25]];
 const NOUN = { photo: 'foto', audio: 'audio', video: 'video' };
 const PRICE = k => KINDS.find(x => x[0] === k)?.[2] || 0;
 const mediaOK = () => API && cur && !cur.demo;
