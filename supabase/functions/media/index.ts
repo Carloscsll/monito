@@ -5,8 +5,9 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
-let SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
-if (!SERVICE) { try { SERVICE = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}').default || '' } catch { /* */ } }
+let SERVICE = '';
+try { SERVICE = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}').default || '' } catch { /* */ }
+if (!SERVICE) SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 const MP = Deno.env.get('MP_ACCESS_TOKEN') || '';
 const SITES = (Deno.env.get('SITE_URLS') || 'https://monito-dph.pages.dev').split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean);
 const db = createClient(SB_URL, SERVICE, { auth: { persistSession: false } });
