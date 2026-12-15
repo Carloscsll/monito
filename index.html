@@ -248,6 +248,36 @@ body.focus .vign{opacity:1}
 body.wrapped .say,body.wrapped .tag3d,body.focus .tag3d{opacity:0!important}
 body.wrapped .hud,body.wrapped .top{visibility:hidden}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition-duration:.01ms!important}}
+
+/* foto, audio o video */
+.kinds .tile small{font:600 12.5px var(--sans);opacity:.75}
+.kinds .tile[aria-pressed=true] small{opacity:.9}
+.mbig{width:100%;min-height:68px;margin-top:10px;border-radius:16px;border:1.5px dashed #18211e40;background:#fff;color:var(--ink);font:600 15px var(--sans);display:flex;gap:10px;align-items:center;justify-content:center;padding:10px 14px}
+.mbig svg{width:24px;height:24px;flex:none}
+button.mbig:hover{border-color:var(--ink)}
+.mbig.on{border-style:solid;border-color:#18211e22;cursor:default}
+.mbig b{font-variant-numeric:tabular-nums}.mbig span{color:var(--muted);font-weight:500}
+.dot{width:9px;height:9px;border-radius:50%;background:#e5372b;display:inline-block;animation:blink 1s steps(2) infinite}
+.mp{position:relative;margin-top:10px;border-radius:16px;overflow:hidden;background:#141a18}
+.mp img,.mp video{display:block;width:100%;max-height:min(46vh,380px);object-fit:contain;background:#141a18}
+.mp video.live{transform:scaleX(-1);object-fit:cover;aspect-ratio:3/4}
+.mtime{position:absolute;top:10px;left:10px;display:flex;gap:7px;align-items:center;background:#000a;color:#fff;font:600 13.5px var(--sans);padding:5px 11px;border-radius:999px;font-variant-numeric:tabular-nums}
+.mrow{display:flex;gap:8px;margin-top:8px}.mrow>*{flex:1}.mrow .btn{min-height:44px;font-size:14.5px;padding:0 14px}.mrow .mbig{margin-top:2px}
+.mbar{height:6px;border-radius:9px;background:var(--paper2);overflow:hidden;margin-top:10px}.mbar i{display:block;height:100%;width:0;background:var(--ink);transition:width .2s}
+.mnote{font-size:13px;line-height:1.45;color:var(--muted);margin:8px 2px 0}
+.mnote.pay{margin-top:12px;padding-top:10px;border-top:1px solid #18211e14}
+#shBody audio{width:100%;margin-top:10px}
+textarea.field.short{min-height:96px}
+.err.busy{color:var(--muted)}
+.letter .media{margin:2px auto 22px;max-width:330px;background:#fff;padding:10px 10px 0;box-shadow:0 14px 30px -14px #0007,0 1px 3px #0002;rotate:-1.4deg}
+.letter .media[hidden]{display:none}
+.letter .media img,.letter .media video{display:block;width:100%;max-height:min(52vh,460px);object-fit:cover;background:#1b1714}
+.letter .media figcaption{font:italic 500 18px/1.2 var(--serif);text-align:center;padding:11px 4px 13px;color:#2b211b}
+.letter .media .ph{aspect-ratio:4/5;display:grid;place-items:center;color:#8a6a52;font:italic 18px var(--serif);background:#f1ebe0}
+.letter .media .aud{display:flex;align-items:center;gap:10px;padding:16px 6px 6px}.letter .media .aud svg{width:30px;height:30px;flex:none;color:#963a2c}.letter .media .aud audio{flex:1;min-width:0}
+.letter .media.gone{rotate:0deg;background:none;box-shadow:none;padding:0;border:1px dashed #8a6a5266;border-radius:12px}
+.letter .media.gone p,.letter .media>p{margin:0;padding:12px 14px;font:italic 400 17px/1.4 var(--serif);color:#6b5646}
+@media (prefers-reduced-motion:reduce){.dot{animation:none}}
 </style>
 </head>
 <body>
@@ -284,6 +314,7 @@ body.wrapped .hud,body.wrapped .top{visibility:hidden}
 <div class="letter" id="letter" role="dialog" aria-modal="true" aria-labelledby="lTo">
   <div class="seal" aria-hidden="true"><svg viewBox="0 0 64 28"><path d="M32 20C26 8 10 2 6 10S14 26 32 20ZM32 20C38 8 54 2 58 10S50 26 32 20Z" fill="#fff3e8"/><rect x="27" y="14.5" width="10" height="11" rx="4" fill="#fff"/></svg></div>
   <div class="to" id="lTo"></div>
+  <figure class="media" id="lMedia" hidden></figure>
   <div class="txt" id="lTxt"></div>
   <div class="from" id="lFrom"></div>
   <div class="acts" id="lActs">
@@ -324,6 +355,6 @@ body.wrapped .hud,body.wrapped .top{visibility:hidden}
 <div class="toast" id="toast" role="status"></div>
 
 <script src="config.js?v=2"></script>
-<script type="module" src="js/app.js?v=11"></script>
+<script type="module" src="js/app.js?v=12"></script>
 </body>
 </html>

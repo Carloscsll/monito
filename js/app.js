@@ -2,6 +2,7 @@
 import gsap from 'gsap';
 import { SplitText } from 'gsap/SplitText.js';
 import { DrawSVGPlugin } from 'gsap/DrawSVGPlugin.js';
+import * as M from './media.js?v=1';
 gsap.registerPlugin(SplitText, DrawSVGPlugin);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -121,7 +122,7 @@ const MUSIC = (() => {
 const musicGo = () => { if (!muted && !document.hidden) MUSIC.start() };
 addEventListener('pointerdown', musicGo, { once: true }); addEventListener('keydown', musicGo, { once: true });
 document.addEventListener('visibilitychange', () => { if (document.hidden) MUSIC.stop(); else if (!muted && AC) MUSIC.start() });
-new MutationObserver(() => MUSIC.duck(document.body.classList.contains('reading') ? .35 : 1)).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+new MutationObserver(() => { const c = document.body.classList; MUSIC.duck(c.contains('playing') ? 0 : c.contains('reading') ? .35 : 1) }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
 
 /* ---------- fx particles ---------- */
@@ -184,7 +185,11 @@ async function rpc(fn, args) {
   const txt = await r.text(); let j = null; try { j = txt ? JSON.parse(txt) : null } catch (e) { }
   if (!r.ok) throw new Error((j && (j.message || j.hint)) || ('HTTP ' + r.status)); return j;
 }
-const norm = g => ({ id: String(g.id), from: g.from || '', message: g.message || '', shape: g.shape || 'cube', finish: g.finish || 'matte', color: g.color, ribbon: g.ribbon, pattern: g.pattern || 'solid', surprise: g.surprise || 'confetti', opened: !!g.opened, createdAt: Date.parse(g.created_at) || g.createdAt || 0 });
+async function mediaApi(action, body) {
+  const r = await fetch(CFG.supabaseUrl.replace(/\/+$/, '') + '/functions/v1/media', { method: 'POST', headers: { 'Content-Type': 'application/json', 'apikey': CFG.supabaseKey }, body: JSON.stringify({ action, ...body }) });
+  const j = await r.json().catch(() => null); if (!r.ok) throw new Error((j && j.error) || ('HTTP ' + r.status)); return j;
+}
+const norm = g => ({ id: String(g.id), from: g.from || '', message: g.message || '', media: g.media || null, mediaGone: !!g.media_gone, shape: g.shape || 'cube', finish: g.finish || 'matte', color: g.color, ribbon: g.ribbon, pattern: g.pattern || 'solid', surprise: g.surprise || 'confetti', opened: !!g.opened, createdAt: Date.parse(g.created_at) || g.createdAt || 0 });
 const store = {
   async fetchTree(id) {
     if (id === 'DEMO') return { tree: DEMO, gifts: DEMO_GIFTS.map(g => ({ ...g, opened: demoOpened.has(g.id) })) };
@@ -587,6 +592,9 @@ function showLetter() {
   $('#lTo').textContent = 'Para ' + who + ','; $('#lFrom').textContent = '— ' + (og.from || 'Alguien');
   $('#lActs').classList.remove('on'); $('#lDel').hidden = !!cur.demo; $('#lDel').textContent = 'Borrar este regalo';
   const left = curGifts.filter(x => !x.opened && x.id !== og.id).length; $('#lNext').textContent = left ? `Siguiente regalo (${left})` : 'Ver tu Navidad, desenvuelta';
+  const MB = $('#lMedia'); MB.hidden = !(og.media || og.mediaGone); MB.className = 'media' + (og.media ? ' ' + og.media : ' gone');
+  MB.innerHTML = og.media ? '<div class="ph">Abriendo…</div>' : og.mediaGone ? '<p>Este regalo traía una foto, un audio o un video. Se borró el 1 de febrero, como todos.</p>' : '';
+  if (og.media) loadMedia(og, MB);
   const body = $('#lTxt'), paras = (og.message || '').split(/\n+/).map(x => x.trim()).filter(Boolean);
   body.replaceChildren(...(paras.length ? paras : ['']).map(t => { const p = document.createElement('p'); p.textContent = t; return p }));
   L.classList.add('on', 'gs'); document.body.classList.add('reading'); L.scrollTop = 0;
@@ -598,10 +606,23 @@ function showLetter() {
     .fromTo(L, { autoAlpha: 0, xPercent: -50, yPercent: -43, scale: .95, rotateX: 12, transformPerspective: 1400 }, { autoAlpha: 1, yPercent: -50, scale: 1, rotateX: 0, duration: 1.1, ease: 'expo.out' })
     .from('.letter .seal', { scale: 1.7, autoAlpha: 0, rotate: -18, duration: .75, ease: 'back.out(1.7)' }, .3)
     .from(toW, { yPercent: 105, duration: .85, stagger: .07, ease: 'expo.out' }, .35)
+    .from('#lMedia', { y: 26, rotate: -7, autoAlpha: 0, duration: 1, ease: 'expo.out' }, .45)
     .from(lines, { yPercent: 105, duration: 1, stagger: st, ease: 'expo.out' }, .6)
     .fromTo('#lFrom', { autoAlpha: 1, clipPath: 'inset(-10% 100% -10% 0)' }, { clipPath: 'inset(-10% 0% -10% 0)', duration: 1, ease: 'power2.inOut' }, '-=.55');
   if (reduce) typer.progress(1);
   if (!og.opened) { og.opened = true; store.markOpened(cur.id, og.id); const g = curGifts.find(x => x.id === og.id); if (g) g.opened = true }
+}
+const CAP = { photo: 'Una foto', audio: 'Un audio', video: 'Un video' };
+async function loadMedia(g, box) {
+  try {
+    const r = await mediaApi('view', { tree: cur.id, key: keys[cur.id], gift: g.id }); if (og !== g) return;
+    const cap = `<figcaption>${CAP[r.kind] || ''} de ${esc(g.from || 'alguien')}</figcaption>`;
+    box.innerHTML = (r.kind === 'photo' ? `<img src="${esc(r.url)}" alt="Foto de ${esc(g.from)}">`
+      : r.kind === 'video' ? `<video src="${esc(r.url)}" controls playsinline preload="metadata"></video>`
+      : `<div class="aud">${ICON.audio}<audio src="${esc(r.url)}" controls preload="metadata"></audio></div>`) + cap;
+    const el = box.querySelector('video,audio'); if (el) { el.onplay = () => document.body.classList.add('playing'); el.onpause = el.onended = () => document.body.classList.remove('playing') }
+    gsap.from(box.children, { autoAlpha: 0, y: 8, stagger: .08, duration: .6 });
+  } catch (e) { console.warn(e); if (og === g) box.innerHTML = '<p>No se pudo abrir. Cierra la carta y ábrela otra vez.</p>' }
 }
 function afterLetter() {
   typer = null; if (!og || !$('#letter').classList.contains('on')) return;
@@ -611,7 +632,7 @@ function afterLetter() {
 function finishLetter() { if (typer) typer.progress(1) }
 $('#letter').addEventListener('click', e => { if (!e.target.closest('button')) finishLetter() });
 async function closeOpen(next) {
-  typer?.kill(); typer = null; document.body.classList.remove('reading');
+  typer?.kill(); typer = null; document.body.classList.remove('reading', 'playing'); $('#lMedia').querySelectorAll('video,audio').forEach(x => x.pause());
   const L = $('#letter'); if (L.classList.contains('on')) await gsap.to(L, { autoAlpha: 0, yPercent: -40, scale: .85, rotate: 4, duration: .45, ease: 'power2.in' }); L.classList.remove('on', 'gs'); gsap.set(L, { clearProps: 'all' });
   if (next) { await S.unfocus(true); return openGift(next) }
   document.body.classList.remove('focus'); await S.unfocus(); renderTree();
@@ -638,7 +659,7 @@ let sheetMode = null, step = 0, wz = {}, newTree = {};
 function openSheet(mode) { lastSheet = ''; sheetMode = mode; document.body.classList.add('drawer'); $('#sheet').classList.add('on'); $('#shErr').textContent = ''; renderSheet(); setTimeout(applyInset, 30); S.showMascot(false) }
 function closeSheet(silent) {
   if (!sheetMode) return; const mode = sheetMode; sheetMode = null; $('#sheet').classList.remove('on'); document.body.classList.remove('drawer');
-  if (mode === 'gift') S.hideWorkbench(); if (mode === 'create' && view === 'home' && !silent) S.setTree('pine', { shape: 'classic', foliage: '#1d5a44', topper: 'star', lights: 'multi' });
+  if (mode === 'gift') { S.hideWorkbench(); stopCapture() } if (mode === 'create' && view === 'home' && !silent) S.setTree('pine', { shape: 'classic', foliage: '#1d5a44', topper: 'star', lights: 'multi' });
   if (mode === 'look' && !silent && cur) { S.setTree(cur.style, cur.look); S.setGifts(curGifts, { mine: sent }) }
   applyInset(); S.showMascot(true);
 }
@@ -688,10 +709,15 @@ function renderSheet() {
     <div class="lbl">Color del moño <span>${colorName(wz.ribbon)}</span></div><div class="sws">${RIBBONS.map(c => `<button class="sw" ${pressed(wz.ribbon === c)} data-k="ribbon" data-v="${c}" style="background:${c}" aria-label="${colorName(c)}"></button>`).join('')}</div>
     <div class="lbl">Sorpresa al abrir</div><div class="tiles two">${SURPRISES.map(([k, l]) => `<button class="tile wide" ${pressed(wz.surprise === k)} data-k="surprise" data-v="${k}">${l}<small>toca para probar</small></button>`).join('')}</div>`;
   if (step === 2) {
-    B.innerHTML = `<div class="lbl">Tu mensaje</div><textarea class="field" id="wMsg" maxlength="600" placeholder="Querido/a…">${esc(wz.message)}</textarea><div class="hint" id="wCnt"></div>
+    const k = wz.kind || 'letter', paid = k !== 'letter';
+    B.innerHTML = (mediaOK() ? `<div class="lbl">¿Qué le vas a dejar?</div><div class="tiles kinds">${KINDS.filter(x => x[0] !== 'audio' || M.canRecord).map(([kk, l, price]) => `<button class="tile" ${pressed(k === kk)} data-kind="${kk}">${ICON[kk]}${l}<small>${price ? '$' + price : 'gratis'}</small></button>`).join('')}</div>${mediaPanel()}` : '')
+      + `<div class="lbl">${paid ? 'Unas palabras <span>opcional</span>' : 'Tu mensaje'}</div><textarea class="field${paid ? ' short' : ''}" id="wMsg" maxlength="600" placeholder="${paid ? 'Para acompañarlo…' : 'Querido/a…'}">${esc(wz.message)}</textarea><div class="hint" id="wCnt"></div>
       <div class="lbl">Firma</div><input class="field" id="wFrom" maxlength="30" placeholder="Tu nombre" value="${esc(wz.from)}">`;
     const m = $('#wMsg'), cn = () => $('#wCnt').textContent = m.value.length + ' / 600'; cn();
     m.oninput = () => { wz.message = m.value; cn(); LS.set('mn-draft-' + cur.id, m.value) }; $('#wFrom').oninput = e => wz.from = e.target.value;
+    B.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { if (wz.kind === b.dataset.kind || mrec.state === 'recording' || mrec.state === 'processing') return; stopCapture(); setMedia(null); wz.kind = b.dataset.kind; SFX.tick(); renderSheet() });
+    B.querySelectorAll('[data-m]').forEach(b => b.onclick = () => mediaAction(b.dataset.m));
+    const lv = $('#mLive'); if (lv && mrec.stream) lv.srcObject = mrec.stream;
   }
   B.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
     const k = b.dataset.k; wz[k] = b.dataset.v;
@@ -699,7 +725,7 @@ function renderSheet() {
     if (k !== 'surprise') S.showWorkbench(wz); renderSheet();
     const nb = B.querySelector(`[data-k="${k}"][data-v="${b.dataset.v}"]`); if (nb) gsap.fromTo(nb, { scale: .82 }, { scale: 1, duration: .6, ease: 'elastic.out(1.2,.4)', clearProps: 'scale' });
   });
-  $('#shBack').textContent = step ? 'Atrás' : 'Cancelar'; $('#shNext').textContent = step < 2 ? 'Siguiente' : 'Envolver regalo';
+  $('#shBack').textContent = step ? 'Atrás' : 'Cancelar'; $('#shNext').textContent = step < 2 ? 'Siguiente' : wz.kind && wz.kind !== 'letter' ? `Pagar $${PRICE(wz.kind)} y enviar` : 'Envolver regalo';
 }
 const patCSS = k => ({ solid: '', stripes: ';background-image:repeating-linear-gradient(45deg,#ffffff66 0 4px,transparent 4px 10px)', dots: ';background-image:radial-gradient(#ffffffaa 25%,transparent 28%);background-size:9px 9px', checks: ';background-image:linear-gradient(90deg,#ffffff44 50%,transparent 0),linear-gradient(#ffffff44 50%,transparent 0);background-size:12px 12px', stars: ';background-image:radial-gradient(circle,#fff9 15%,transparent 18%);background-size:14px 14px', zig: ';background-image:linear-gradient(135deg,#ffffff55 25%,transparent 25%),linear-gradient(225deg,#ffffff55 25%,transparent 25%);background-size:12px 12px' }[k] || '');
 
@@ -720,16 +746,108 @@ async function createSubmit() {
   $('#keyLink').value = ownerLink(cur); setTimeout(() => openDlg('d-key'), 900);
 }
 
+/* foto, audio o video de paga */
+const svgI = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const ICON = { letter: svgI('<rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="M4 7.5l8 6 8-6"/>'), photo: svgI('<rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M21 15.5l-5-4.5-9 8"/>'),
+  audio: svgI('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21"/>'), video: svgI('<rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5l5-3v9l-5-3z"/>'), up: svgI('<path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/>') };
+const KINDS = [['letter', 'Carta', 0], ['photo', 'Foto', 15], ['audio', 'Audio', 19], ['video', 'Video', 35]];
+const NOUN = { photo: 'foto', audio: 'audio', video: 'video' };
+const PRICE = k => KINDS.find(x => x[0] === k)?.[2] || 0;
+const mediaOK = () => API && cur && !cur.demo;
+let mrec = { stream: null, ctl: null, state: 'idle' };
+function stopCapture() { try { mrec.ctl?.stop() } catch (e) { } M.closeStream(mrec.stream); mrec = { stream: null, ctl: null, state: 'idle' } }
+function setMedia(m) { if (wz.media?.url && wz.media.url !== m?.url) URL.revokeObjectURL(wz.media.url); wz.media = m }
+const pickFile = accept => new Promise(res => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.onchange = () => res(i.files?.[0] || null); i.oncancel = () => res(null); i.click() });
+function mediaPanel() {
+  const k = wz.kind; if (!k || k === 'letter') return '';
+  const m = wz.media, st = mrec.state, lim = M.LIMIT[k]; let h = '';
+  if (k === 'photo') h = m ? `<div class="mp"><img src="${m.url}" alt="Tu foto"></div><div class="mrow"><button class="btn line" data-m="pick">Cambiar foto</button></div>`
+    : `<button class="mbig" data-m="pick">${ICON.photo}Tomar o elegir una foto</button>`;
+  if (k === 'audio') h = st === 'recording' ? `<div class="mbig on"><i class="dot"></i><b id="mTime">0:00</b><span>de ${M.fmtTime(lim)}</span></div><div class="mrow"><button class="btn dark" data-m="stop">Detener</button></div>`
+    : m ? `<audio controls src="${m.url}"></audio><div class="mrow"><button class="btn line" data-m="rec">Volver a grabar</button></div>`
+    : `<button class="mbig" data-m="rec">${ICON.audio}Grabar audio</button><p class="mnote">Hasta ${lim} segundos. Habla cerca del teléfono.</p>`;
+  if (k === 'video') {
+    if (st === 'ready' || st === 'recording') h = `<div class="mp vid"><video id="mLive" class="live" autoplay muted playsinline></video><span class="mtime">${st === 'recording' ? '<i class="dot"></i>' : ''}<b id="mTime">${M.fmtTime(lim)}</b></span></div>
+      <div class="mrow">${st === 'ready' ? '<button class="btn line" data-m="cancel">Cancelar</button><button class="btn hot" data-m="go">Grabar</button>' : '<button class="btn dark" data-m="stop">Detener</button>'}</div>`;
+    else if (st === 'processing') h = `<div class="mbig on">Preparando tu video <b id="mPct">0%</b></div><div class="mbar"><i id="mBar"></i></div><p class="mnote">Deja esta pantalla abierta: tarda lo que dura el video.</p>`;
+    else if (m) h = `<div class="mp vid"><video src="${m.url}" controls playsinline></video></div><div class="mrow"><button class="btn line" data-m="rec">Grabar otro</button><button class="btn line" data-m="pick">Subir otro</button></div>`;
+    else h = `<div class="mrow">${M.canRecord ? `<button class="mbig" data-m="rec">${ICON.video}Grabar</button>` : ''}<button class="mbig" data-m="pick">${ICON.up}Subir de la galería</button></div><p class="mnote">Hasta ${lim} segundos, de preferencia en vertical.</p>`;
+  }
+  return h + `<p class="mnote pay">Pagas $${PRICE(k)} MXN con Mercado Pago. Solo quien recibe el regalo podrá verlo, a partir del 25 de diciembre. Se borra el 1 de febrero.</p>`;
+}
+async function mediaAction(a) {
+  const k = wz.kind; $('#shErr').textContent = '';
+  try {
+    if (a === 'pick') {
+      const f = await pickFile(k === 'photo' ? 'image/*' : 'video/*'); if (!f) return;
+      if (k === 'photo') { setMedia(await M.photoFromFile(f)); SFX.pop(); return renderSheet() }
+      stopCapture(); mrec.state = 'processing'; renderSheet();
+      const m = await M.videoFromFile(f, p => { const b = $('#mBar'), t = $('#mPct'); if (b) b.style.width = (p * 100).toFixed(1) + '%'; if (t) t.textContent = Math.round(p * 100) + '%' });
+      mrec.state = 'idle'; setMedia(m); SFX.pop(); return renderSheet();
+    }
+    if (a === 'rec') { stopCapture(); setMedia(null); mrec.stream = await M.openStream(k); if (k === 'audio') return startRec(); mrec.state = 'ready'; return renderSheet() }
+    if (a === 'go') return startRec();
+    if (a === 'stop') return mrec.ctl?.stop();
+    if (a === 'cancel') { stopCapture(); renderSheet() }
+  } catch (e) { console.warn(e); stopCapture(); renderSheet(); $('#shErr').textContent = M.mediaError(e) }
+}
+async function startRec() {
+  const k = wz.kind, lim = M.LIMIT[k]; mrec.state = 'recording'; renderSheet(); SFX.tick();
+  mrec.ctl = M.record(mrec.stream, k, { max: lim, onTick: s => { const t = $('#mTime'); if (t) t.textContent = M.fmtTime(k === 'video' ? lim - s : s) } });
+  let err = null; try { const m = await mrec.ctl.done; setMedia(m); SFX.pop() } catch (e) { err = e } stopCapture(); renderSheet();
+  if (err) $('#shErr').textContent = M.mediaError(err);
+}
+const PAY_ERR = { pagos_no_configurados: 'Los pagos todavía no están activos. Por ahora deja una carta.', pago_no_disponible: 'Mercado Pago no respondió. Inténtalo en un momento.', archivo_pesado: 'El archivo es muy pesado. Graba algo más corto.', tipo_invalido: 'Ese tipo de archivo no se puede enviar.', falta_firma: 'Firma tu regalo para que sepa de quién es.' };
+const payErr = e => { const m = String(e?.message || e); const k = Object.keys(PAY_ERR).find(k => m.includes(k)); return k ? PAY_ERR[k] : /subida/.test(m) ? 'No se pudo subir el archivo. Revisa tu internet e inténtalo otra vez.' : errMsg(e) };
+async function wrapPaid() {
+  const k = wz.kind, m = wz.media, btn = $('#shNext'), back = $('#shBack'), err = $('#shErr');
+  const g = { from: wz.from.trim(), message: (wz.message || '').trim(), shape: wz.shape, finish: wz.finish, color: wz.color, ribbon: wz.ribbon, pattern: wz.pattern, surprise: wz.surprise };
+  const busy = t => { err.classList.toggle('busy', !!t); err.textContent = t };
+  btn.disabled = back.disabled = true;
+  try {
+    busy('Preparando tu regalo…');
+    const o = await mediaApi('order', { ...g, tree: cur.id, kind: k, mime: m.mime, size: m.blob.size, site: location.origin });
+    await M.uploadSigned(o.upload, m.blob, m.mime, CFG.supabaseKey, p => busy(`Subiendo tu ${NOUN[k]}… ${Math.round(p * 100)}%`));
+    LS.set('mn-pay', { order: o.order, tree: cur.id, gift: o.gift, kind: k, at: Date.now() }); LS.set('mn-draft-' + cur.id, '');
+    busy('Te llevamos a Mercado Pago para pagar…'); SFX.chord();
+    setTimeout(() => { location.href = o.pay }, 450);
+  } catch (e) { console.warn(e); busy(''); err.textContent = payErr(e); btn.disabled = back.disabled = false }
+}
+// regreso desde Mercado Pago: ?pago=<pedido>&payment_id=…&status=…
+function payReturn() {
+  const q = new URLSearchParams(location.search), order = q.get('pago'); if (!order) return null;
+  const saved = LS.get('mn-pay', null), mine = saved?.order === order ? saved : null;
+  const pid = q.get('payment_id') || q.get('collection_id') || '', st = (q.get('status') || q.get('collection_status') || '').toLowerCase();
+  history.replaceState(null, '', location.pathname + (mine ? '#t-' + mine.tree : location.hash));
+  return { order, pid: /^\d+$/.test(pid) ? pid : '', st };
+}
+async function settlePay(p) {
+  const failed = /rejected|failure|cancel|null/.test(p.st); let r = null;
+  for (let i = 0; i < 8; i++) {
+    try { r = await mediaApi('status', { order: p.order, payment_id: p.pid || undefined }) } catch (e) { }
+    if (r?.status === 'paid' || (failed && i >= 1)) break; await new Promise(z => setTimeout(z, 2500));
+  }
+  if (r?.status === 'paid') {
+    LS.set('mn-pay', null); if (r.gift) { sent.add(String(r.gift)); LS.set('mn-sent', [...sent]) }
+    if (cur?.id === r.tree) await refresh();
+    burst('stars'); SFX.magic(); toast(`¡Pago confirmado! Tu regalo con ${NOUN[r.kind] || 'sorpresa'} ya está bajo el árbol`, 5500); return;
+  }
+  toast(failed ? 'El pago no se completó, así que tu regalo no se envió. Puedes intentarlo otra vez.' : 'Tu pago está en proceso. Cuando Mercado Pago lo confirme, tu regalo aparecerá bajo el árbol.', 7000);
+}
+
 /* dejar regalo */
 function startWizard() {
-  wz = { shape: 'cube', finish: 'gloss', color: COLORS[hash(Date.now()) % COLORS.length], ribbon: '#d4af37', pattern: 'solid', surprise: 'confetti', message: LS.get('mn-draft-' + cur.id, ''), from: LS.get('mn-name', '') };
+  wz = { shape: 'cube', finish: 'gloss', color: COLORS[hash(Date.now()) % COLORS.length], ribbon: '#d4af37', pattern: 'solid', surprise: 'confetti', message: LS.get('mn-draft-' + cur.id, ''), from: LS.get('mn-name', ''), kind: 'letter', media: null };
   step = 0; openSheet('gift'); S.showWorkbench(wz);
 }
 async function wizNext() {
   if (step === 2) {
-    if ((wz.message || '').trim().length < 3) { $('#shErr').textContent = 'Escribe al menos unas palabras.'; $('#wMsg').focus(); return }
-    if (!(wz.from || '').trim()) { $('#shErr').textContent = 'Firma tu carta para que sepa de quién es.'; $('#wFrom').focus(); return }
-    LS.set('mn-name', wz.from.trim()); return wrap();
+    const paid = wz.kind && wz.kind !== 'letter';
+    if (paid && mrec.state !== 'idle') { $('#shErr').textContent = mrec.state === 'processing' ? 'Espera a que termine de prepararse.' : 'Termina de grabar primero.'; return }
+    if (paid && !wz.media) { $('#shErr').textContent = wz.kind === 'photo' ? 'Elige una foto primero.' : `Graba tu ${NOUN[wz.kind]} primero.`; return }
+    if (!paid && (wz.message || '').trim().length < 3) { $('#shErr').textContent = 'Escribe al menos unas palabras.'; $('#wMsg').focus(); return }
+    if (!(wz.from || '').trim()) { $('#shErr').textContent = 'Firma tu regalo para que sepa de quién es.'; $('#wFrom').focus(); return }
+    LS.set('mn-name', wz.from.trim()); return paid ? wrapPaid() : wrap();
   }
   step++; renderSheet(); SFX.tick();
 }
@@ -752,4 +870,5 @@ async function wrap() {
 
 /* ---------- arranque ---------- */
 ['400 20px Newsreader', 'italic 400 20px Newsreader', '700 20px "Bricolage Grotesque"'].forEach(f => document.fonts?.load(f));
-route();
+const PR = payReturn();
+route().then(() => { if (PR) settlePay(PR) });
