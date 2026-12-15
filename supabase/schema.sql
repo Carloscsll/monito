@@ -201,3 +201,161 @@ grant execute on function public.create_tree(text,date,text,text), public.get_tr
   public.add_gift(text,text,text,text,text,text,text,text,text), public.check_owner(text,text),
   public.owner_gifts(text,text,boolean), public.mark_opened(text,text,uuid),
   public.delete_gift(text,text,uuid) to anon, authenticated;
+
+-- =====================================================================
+-- v5: foto, audio o video de paga (seguro de correr sobre una base ya creada)
+--   * El archivo vive en un bucket privado ("media"); nadie lo lee directo.
+--   * Un regalo con archivo queda oculto ("pending") hasta que el pago se confirma.
+--   * Solo la función del servidor (service_role) crea pedidos y da enlaces temporales.
+--   * El dueño solo puede verlo desde el 25 de diciembre; el 1 de febrero se borra.
+-- =====================================================================
+alter table public.gifts add column if not exists media_kind   text check (media_kind in ('photo','audio','video'));
+alter table public.gifts add column if not exists media_status text check (media_status in ('pending','ready','purged'));
+alter table public.gifts add column if not exists media_path   text;
+alter table public.gifts add column if not exists media_mime   text;
+
+-- con foto, audio o video la carta puede quedar vacía
+do $$ begin
+  if exists (select 1 from pg_constraint where conname = 'gifts_message_check') then
+    alter table public.gifts drop constraint gifts_message_check;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'gifts_message_len') then
+    alter table public.gifts add constraint gifts_message_len
+      check (char_length(message) <= 600 and (char_length(message) >= 3 or media_kind is not null));
+  end if;
+end $$;
+
+create table if not exists public.orders (
+  id                  uuid primary key default gen_random_uuid(),
+  tree_id             text not null references public.trees(id) on delete cascade,
+  gift_id             uuid not null references public.gifts(id) on delete cascade,
+  kind                text not null check (kind in ('photo','audio','video')),
+  amount              numeric(8,2) not null,
+  currency            text not null default 'MXN',
+  provider            text not null check (provider in ('mercadopago','stripe')),
+  status              text not null default 'pending' check (status in ('pending','paid')),
+  provider_payment_id text,
+  created_at          timestamptz not null default now(),
+  paid_at             timestamptz
+);
+create index if not exists orders_status_idx on public.orders(status, created_at);
+create index if not exists orders_gift_idx on public.orders(gift_id);
+alter table public.orders enable row level security;
+revoke all on public.orders from anon, authenticated;
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('media', 'media', false, 4194304, array['image/jpeg','image/webp','image/png','audio/*','video/*'])
+on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+
+-- los regalos con pago pendiente no se ven bajo el árbol
+create or replace function public.get_tree(p_id text)
+returns json language sql stable security definer set search_path = public, pg_catalog as $$
+  select json_build_object(
+    'id', t.id, 'name', t.name, 'open_date', t.open_date, 'style', t.style, 'tz', t.tz,
+    'look', json_build_object('shape', t.look_shape, 'foliage', t.look_foliage, 'topper', t.look_topper, 'lights', t.look_lights),
+    'is_open', _is_open(t),
+    'gifts', coalesce((
+      select json_agg(json_build_object('id', g.id, 'shape', g.shape, 'finish', g.finish, 'color', g.color, 'ribbon', g.ribbon,
+             'pattern', g.pattern, 'opened', g.opened, 'created_at', g.created_at) order by g.created_at)
+      from gifts g where g.tree_id = t.id and coalesce(g.media_status, 'ready') <> 'pending'), '[]'::json))
+  from trees t where t.id = upper(btrim(p_id))
+$$;
+
+create or replace function public.owner_gifts(p_tree text, p_key text, p_early boolean default false)
+returns json language plpgsql stable security definer set search_path = public, pg_catalog as $$
+declare t trees;
+begin
+  if not _is_owner(p_tree, p_key) then raise exception 'llave_invalida'; end if;
+  select * into t from trees where id = upper(p_tree);
+  if not _is_open(t) then raise exception 'aun_cerrado'; end if;
+  return coalesce((select json_agg(json_build_object('id', g.id, 'from', g.from_name, 'message', g.message,
+      'shape', g.shape, 'finish', g.finish, 'color', g.color, 'ribbon', g.ribbon, 'pattern', g.pattern, 'surprise', g.surprise,
+      'media', case when g.media_status = 'ready' then g.media_kind end, 'media_gone', g.media_status = 'purged',
+      'opened', g.opened, 'created_at', g.created_at) order by g.created_at)
+    from gifts g where g.tree_id = t.id and coalesce(g.media_status, 'ready') <> 'pending'), '[]'::json);
+end $$;
+
+-- crea el regalo oculto y su pedido (solo el servidor)
+create or replace function public._media_order(p_tree text, p_from text, p_message text, p_shape text, p_finish text,
+  p_color text, p_ribbon text, p_pattern text, p_surprise text, p_kind text, p_mime text, p_amount numeric, p_provider text)
+returns json language plpgsql volatile security definer set search_path = public, pg_catalog as $$
+declare v_tree text := upper(btrim(p_tree)); v_gift uuid; v_order uuid; v_path text;
+begin
+  if not exists(select 1 from trees where id = v_tree) then raise exception 'arbol_no_existe'; end if;
+  if (select count(*) from gifts where tree_id = v_tree) >= 500 then raise exception 'arbol_lleno'; end if;
+  if (select count(*) from gifts where tree_id = v_tree and created_at > now() - interval '1 minute') >= 15
+     or (select count(*) from orders where created_at > now() - interval '1 minute') >= 60 then
+    raise exception 'demasiadas_solicitudes';
+  end if;
+  if p_kind not in ('photo','audio','video') then raise exception 'tipo_invalido'; end if;
+  insert into gifts(tree_id, from_name, message, shape, finish, color, ribbon, pattern, surprise, media_kind, media_status, media_mime)
+    values (v_tree, btrim(p_from), btrim(coalesce(p_message,'')), coalesce(p_shape,'cube'), coalesce(p_finish,'matte'),
+            p_color, p_ribbon, p_pattern, p_surprise, p_kind, 'pending', p_mime)
+    returning id into v_gift;
+  v_path := v_tree || '/' || v_gift::text;
+  update gifts set media_path = v_path where id = v_gift;
+  insert into orders(tree_id, gift_id, kind, amount, provider) values (v_tree, v_gift, p_kind, p_amount, p_provider)
+    returning id into v_order;
+  return json_build_object('order_id', v_order, 'gift_id', v_gift, 'path', v_path);
+end $$;
+
+-- marca el pedido pagado; el regalo aparece solo si el archivo ya está guardado
+create or replace function public._media_paid(p_order uuid, p_payment text, p_amount numeric, p_has_file boolean)
+returns json language plpgsql volatile security definer set search_path = public, pg_catalog as $$
+begin
+  update orders set status = 'paid', paid_at = now(), provider_payment_id = p_payment
+    where id = p_order and status = 'pending' and p_amount >= amount;
+  if p_has_file then
+    update gifts g set media_status = 'ready', created_at = now()
+      from orders o where o.id = p_order and o.status = 'paid' and g.id = o.gift_id and g.media_status = 'pending';
+  end if;
+  return (select json_build_object('status', o.status, 'tree', o.tree_id, 'gift', o.gift_id, 'kind', o.kind)
+          from orders o where o.id = p_order);
+end $$;
+
+-- ruta del archivo para el dueño, solo desde Navidad
+create or replace function public._media_access(p_tree text, p_key text, p_gift uuid)
+returns json language plpgsql stable security definer set search_path = public, pg_catalog as $$
+declare t trees;
+begin
+  if not _is_owner(p_tree, p_key) then raise exception 'llave_invalida'; end if;
+  select * into t from trees where id = upper(p_tree);
+  if not _is_open(t) then raise exception 'aun_cerrado'; end if;
+  return (select json_build_object('path', media_path, 'mime', media_mime, 'kind', media_kind)
+          from gifts where id = p_gift and tree_id = t.id and media_status = 'ready');
+end $$;
+
+-- pedidos sin pagar después de 6 horas: se borran (devuelve los archivos a quitar)
+create or replace function public._media_expire() returns text[]
+language plpgsql volatile security definer set search_path = public, pg_catalog as $$
+declare v text[];
+begin
+  with dead as (
+    delete from gifts g using orders o
+     where o.gift_id = g.id and o.status = 'pending' and g.media_status = 'pending' and o.created_at < now() - interval '6 hours'
+    returning g.media_path)
+  select coalesce(array_agg(media_path), '{}') into v from dead;
+  return v;
+end $$;
+
+-- el 1 de febrero después de Navidad se borran fotos, audios y videos (la carta se queda)
+create or replace function public._media_purge() returns text[]
+language plpgsql volatile security definer set search_path = public, pg_catalog as $$
+declare v text[];
+begin
+  with old as (
+    select g.id, g.media_path from gifts g join trees t on t.id = g.tree_id
+     where g.media_status = 'ready' and g.media_path is not null and now() >= (t.open_date + 38)::timestamptz
+     limit 500),
+  upd as (update gifts g set media_status = 'purged', media_path = null from old where g.id = old.id returning old.media_path)
+  select coalesce(array_agg(media_path), '{}') into v from upd;
+  return v;
+end $$;
+
+revoke all on function public._media_order(text,text,text,text,text,text,text,text,text,text,text,numeric,text),
+  public._media_paid(uuid,text,numeric,boolean), public._media_access(text,text,uuid),
+  public._media_expire(), public._media_purge() from public, anon, authenticated;
+grant execute on function public._media_order(text,text,text,text,text,text,text,text,text,text,text,numeric,text),
+  public._media_paid(uuid,text,numeric,boolean), public._media_access(text,text,uuid),
+  public._media_expire(), public._media_purge() to service_role;
+grant execute on function public._is_owner(text,text), public._hash_key(text), public._is_open(public.trees) to service_role;
