@@ -376,7 +376,7 @@ async function makeVideo() {
   const SEC = 12, host = location.host || 'monito';
   const fade = (e, a, b) => Math.max(0, Math.min(1, (e - a) / .5, (b - e) / .5));
   const text = (c, str, x, y, font, color, a = 1, align = 'center') => { c.globalAlpha = a; c.font = font; c.fillStyle = color; c.textAlign = align; c.shadowColor = '#0009'; c.shadowBlur = 24; c.fillText(str, x, y); c.shadowBlur = 0; c.globalAlpha = 1 };
-  let r;
+  let r, snap = null;
   try {
     r = await S.record({ sec: SEC, overlay: (c, e, w, h) => {
       if (!pv.firstChild) pv.append(c.canvas);
@@ -387,15 +387,27 @@ async function makeVideo() {
       text(c, 'Moñito', w / 2, 70, '600 40px Fraunces', '#f6f0e4', .9);
       const a1 = fade(e, .3, 4.2); if (a1) { text(c, t.name, w / 2, 170, 'italic 400 70px Newsreader', '#f6f0e4', a1); text(c, t.demo ? 'un árbol de muestra' : 'se abre el ' + fmtDate(t.openDate), w / 2, 222, '500 28px "Bricolage Grotesque"', '#e9b949', a1) }
       const a2 = fade(e, 4, 8.6); if (a2) {
-        text(c, n === 1 ? '1 persona me dejó un regalo' : `${n} personas me dejaron un regalo`, w / 2, h - 300, 'italic 400 50px Newsreader', '#f6f0e4', a2);
+        if (!n) { text(c, 'Mi árbol está pelón', w / 2, h - 300, 'italic 400 54px Newsreader', '#f6f0e4', a2); text(c, 'cada regalo lo decora', w / 2, h - 235, '500 30px "Bricolage Grotesque"', '#e9b949', a2) }
+        else text(c, n === 1 ? '1 persona me dejó un regalo' : `${n} personas me dejaron un regalo`, w / 2, h - 300, 'italic 400 50px Newsreader', '#f6f0e4', a2);
         names.slice(0, 8).forEach((nm, i) => { const ai = Math.min(a2, Math.max(0, (e - 4.6 - i * .35) / .4)); text(c, nm, w / 2 + ((i % 2) ? 120 : -120), h - 230 + Math.floor(i / 2) * 52, 'italic 500 40px Newsreader', '#e9b949', ai) });
       }
-      const a3 = fade(e, 8.6, 99); if (a3) { c.globalAlpha = a3 * .55; c.fillStyle = '#050b0e'; c.fillRect(0, h * .55, w, h * .45); c.globalAlpha = 1; text(c, '¿Me dejas un regalo?', w / 2, h - 250, '700 58px "Bricolage Grotesque"', '#f6f0e4', a3); text(c, 'Hazte tu árbol en', w / 2, h - 175, '500 28px "Bricolage Grotesque"', '#c9d6d0', a3); text(c, host, w / 2, h - 130, '700 34px "Bricolage Grotesque"', '#e9b949', a3) }
+      const a3 = fade(e, 8.6, 99); if (a3) {
+        const gd = c.createLinearGradient(0, h * .4, 0, h * .62); gd.addColorStop(0, '#050b0e00'); gd.addColorStop(1, '#050b0e'); c.globalAlpha = a3 * .75; c.fillStyle = gd; c.fillRect(0, h * .4, w, h * .6); c.globalAlpha = 1;
+        text(c, '¿Me dejas un regalo?', w / 2, h - 360, '700 58px "Bricolage Grotesque"', '#f6f0e4', a3);
+        text(c, 'Entra a ' + host, w / 2, h - 290, '500 30px "Bricolage Grotesque"', '#c9d6d0', a3);
+        text(c, 'y escribe mi código', w / 2, h - 245, '500 30px "Bricolage Grotesque"', '#c9d6d0', a3);
+        c.globalAlpha = a3; c.fillStyle = '#f6f0e4'; c.beginPath(); c.roundRect(w / 2 - 240, h - 205, 480, 116, 58); c.fill(); c.globalAlpha = 1;
+        text(c, t.id.split('').join(' '), w / 2, h - 122, '700 70px "Bricolage Grotesque"', '#18211e', a3);
+        if (e > SEC - .7) once('snap', () => c.canvas.toBlob(b => { snap = b }, 'image/png'));
+      }
     } });
   } catch (e) { R.classList.remove('on'); toast(e.message === 'sin_video' ? 'Tu navegador no puede grabar video. Prueba con Chrome o Safari.' : 'No se pudo grabar el video.', 4500); return }
   const url = URL.createObjectURL(r.blob), file = new File([r.blob], `monito-${t.id.toLowerCase()}.${r.ext}`, { type: r.blob.type });
   pv.innerHTML = ''; const v = document.createElement('video'); v.src = url; v.autoplay = v.loop = v.muted = v.playsInline = true; pv.append(v);
   $('#recT').textContent = 'Tu historia está lista'; $('#recActs').hidden = false; $('#recSave').href = url; $('#recSave').download = file.name;
+  const img = $('#recImg'); img.hidden = !snap;
+  if (snap) { const imgFile = new File([snap], `monito-${t.id.toLowerCase()}.png`, { type: 'image/png' }), iurl = URL.createObjectURL(snap);
+    img.onclick = async () => { if (navigator.canShare && navigator.canShare({ files: [imgFile] })) { try { await navigator.share({ files: [imgFile], title: t.name }) } catch (e) { } } else { const a = document.createElement('a'); a.href = iurl; a.download = imgFile.name; a.click() } } }
   const share = $('#recShare'); share.hidden = !(navigator.canShare && navigator.canShare({ files: [file] }));
   share.onclick = async () => { try { await navigator.share({ files: [file], title: t.name }) } catch (e) { } };
   $('#recClose').onclick = () => { R.classList.remove('on'); URL.revokeObjectURL(url) };
@@ -416,7 +428,7 @@ function renderTree() {
     else if (open) html += n ? `<p class="lead">Toca un regalo para abrirlo. Sacúdelo un poco antes.</p><div class="row"><button class="btn hot" id="openNext">Abrir el siguiente (${n - opened})</button>${t.demo ? '<button class="link" id="mkOwn">Crear mi árbol</button>' : ''}</div>` : `<p class="lead">Este año no llegaron regalos a tu árbol. Comparte el enlace para el próximo.</p>${shareHTML(t)}`;
     else if (isOpenDay()) { html += `<p class="lead">Preparando tus regalos…</p>`; setTimeout(refresh, 300) }
     else html += `<div class="count" id="count">${countHTML()}</div><p class="lead" style="margin-bottom:12px">${n ? 'Puedes sacudirlos para adivinar. Abrirlos, no.' : 'Comparte tu árbol: cada persona que entre podrá dejarte un regalo.'}</p>${shareHTML(t)}`;
-    if (!t.demo) html += `<div class="row" style="margin-top:10px"><button class="link" id="lookEdit">Personalizar mi árbol</button>${n ? '<button class="link" id="mkVideo">Video para historias</button>' : ''}</div>`;
+    if (!t.demo) html += `<div class="row" style="margin-top:10px"><button class="link" id="lookEdit">Personalizar mi árbol</button>${open && n ? '<button class="link" id="mkVideo">Video para historias</button>' : ''}</div>`;
     else html += `<div class="row" style="margin-top:10px"><button class="link" id="mkVideo">Video para historias</button></div>`;
   } else {
     const mineHere = curGifts.filter(g => sent.has(g.id)).length;
@@ -428,7 +440,7 @@ function renderTree() {
   hud.innerHTML = html; hud.classList.add('tree'); hud.classList.toggle('min', hudMin);
   const on = (s, f) => { const el = $(s); if (el) el.onclick = f };
   on('#hudTog', () => setHudMin(!hudMin));
-  on('#leave', startWizard); on('#lookEdit', openLook); on('#mkVideo', makeVideo); on('#wrOpen', openWrapped);
+  on('#leave', startWizard); on('#lookEdit', openLook); on('#mkVideo', makeVideo); on('#mkStory', makeVideo); on('#wrOpen', openWrapped);
   if (firstView) mascotGreet(t, own, n, open);
   on('#openNext', () => openGift(curGifts.find(x => !x.opened) || curGifts[0]));
   on('#mkOwn', () => { location.hash = ''; setTimeout(openCreate, 80) });
@@ -450,7 +462,7 @@ function setHudMin(v) {
   st.addEventListener('pointermove', e => { if (down && !hudMin && view === 'tree' && isMobile() && !document.body.classList.contains('focus') && !$('#sheet').classList.contains('on') && Math.hypot(e.clientX - sx, e.clientY - sy) > 18) { down = false; setHudMin(true) } });
   addEventListener('pointerup', () => { down = false });
 }
-const shareHTML = t => `<div class="share"><button class="btn pri" id="copyLink">Copiar enlace</button><a class="btn sec" href="https://wa.me/?text=${encodeURIComponent('Déjame un regalo bajo mi árbol: ' + friendLink(t))}" target="_blank" rel="noopener">WhatsApp</a>${navigator.share ? '<button class="btn sec" id="nativeShare">Compartir</button>' : ''}<span class="code">${esc(t.id)}</span></div><details><summary>Abrir tu árbol en otro dispositivo</summary><p style="margin:4px 0 10px">Este enlace te hace dueño del árbol. Guárdalo y no lo compartas.</p><button class="btn sec" id="copyOwner">Copiar enlace de dueño</button></details>`;
+const shareHTML = t => `<div class="share"><button class="btn pri" id="copyLink">Copiar enlace</button>${t.demo ? '' : '<button class="btn sec" id="mkStory">Crear historia</button>'}<a class="btn sec" href="https://wa.me/?text=${encodeURIComponent('Déjame un regalo bajo mi árbol: ' + friendLink(t))}" target="_blank" rel="noopener">WhatsApp</a>${navigator.share ? '<button class="btn sec" id="nativeShare">Compartir</button>' : ''}<span class="code">${esc(t.id)}</span></div><details><summary>Abrir tu árbol en otro dispositivo</summary><p style="margin:4px 0 10px">Este enlace te hace dueño del árbol. Guárdalo y no lo compartas.</p><button class="btn sec" id="copyOwner">Copiar enlace de dueño</button></details>`;
 
 S.onPick(id => {
   if (id === '__focus') return tapGift();
