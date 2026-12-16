@@ -252,7 +252,18 @@ body.wrapped .hud,body.wrapped .top{visibility:hidden}
 
 /* foto, audio o video */
 .kinds .tile small,.pays .tile small{font:600 12.5px var(--sans);opacity:.75}
-.tiles.pays{grid-template-columns:1fr 1fr}.pays .tile{min-height:58px;font-weight:650}
+.tiles.pays{grid-template-columns:1fr 1fr;gap:10px}
+.pays .tile{min-height:92px;padding:12px 8px 10px;gap:7px;border:2px solid transparent;transition:background .2s,color .2s,border-color .2s,transform .15s}
+.pays .tile:active{transform:scale(.97)}
+.pays .pbrand{display:flex;align-items:center;gap:7px;font:700 15px var(--sans);letter-spacing:-.01em}
+.pays .pmarks{display:flex;align-items:center;gap:7px;opacity:.85}
+.pays .pmarks em{font:800 10.5px var(--sans);font-style:normal;letter-spacing:.04em;border:1.5px solid currentColor;border-radius:4px;padding:1px 4px}
+.pays .bi{width:18px;height:18px;flex:none}.pays .bi.big{width:24px;height:24px}.pays .bi.wide{width:32px;height:22px}
+.pay-mercadopago{background:#e3f4fc;color:#00609c}
+.pay-mercadopago[aria-pressed=true]{background:#009ee3;color:#fff;border-color:#00609c}
+.pay-stripe{background:#eeedff;color:#4b42d6}
+.pay-stripe[aria-pressed=true]{background:#635bff;color:#fff;border-color:#3b33b8}
+.pays .tile[aria-pressed=true] small{opacity:.95}
 .kinds .tile[aria-pressed=true] small{opacity:.9}
 .mbig{width:100%;min-height:68px;margin-top:10px;border-radius:16px;border:1.5px dashed #18211e40;background:#fff;color:var(--ink);font:600 15px var(--sans);display:flex;gap:10px;align-items:center;justify-content:center;padding:10px 14px}
 .mbig svg{width:24px;height:24px;flex:none}
@@ -357,6 +368,6 @@ textarea.field.short{min-height:96px}
 <div class="toast" id="toast" role="status"></div>
 
 <script src="config.js?v=2"></script>
-<script type="module" src="js/app.js?v=20"></script>
+<script type="module" src="js/app.js?v=21"></script>
 </body>
 </html>
