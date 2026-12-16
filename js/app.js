@@ -249,7 +249,7 @@ const ownerLink = t => base() + '#o-' + t.id + '-' + keys[t.id];
 /* ---------- escena ---------- */
 let S = null;
 try {
-  const mod = await import('./scene.js?v=14');
+  const mod = await import('./scene.js?v=15');
   S = mod.createScene($('#stage'), $('#labels'));
 } catch (e) {
   console.error(e);
@@ -259,7 +259,7 @@ try {
 setTimeout(() => { const L = $('#loader'); gsap.timeline({ onComplete: () => L.classList.add('off') }).to(L.querySelector('svg'), { scale: 1.6, rotate: 20, autoAlpha: 0, duration: .5, ease: 'back.in(2)' }).to(L.querySelectorAll('p,small'), { y: -16, autoAlpha: 0, stagger: .05, duration: .4 }, '<.1').call(() => S.intro()).to(L, { autoAlpha: 0, duration: 1, ease: 'power2.inOut' }, '<') }, 900);
 
 /* ---------- estado ---------- */
-let cur = null, curGifts = [], tick = null, poll = null, view = 'home';
+let cur = null, curGifts = [], tick = null, poll = null, view = 'home', hudMin = false;
 const hud = $('#hud');
 S.setAvoid(() => [...hud.children, document.querySelector('.top .brand'), document.querySelector('.top .ico')]);
 function applyInset() {
@@ -267,7 +267,8 @@ function applyInset() {
   const sheetOn = $('#sheet').classList.contains('on'), focus = document.body.classList.contains('focus');
   if (sheetOn) S.setInset(isMobile() ? { bottom: $('#sheet').offsetHeight } : { right: 430 });
   else if (focus) S.setInset({});
-  else S.setInset(isMobile() ? { bottom: hud.offsetHeight * .85 } : { left: Math.min(440, innerWidth * .32) });
+  else if (isMobile() && view === 'tree' && hudMin) S.setInset({ bottom: hud.offsetHeight + 10 });
+  else S.setInset(isMobile() ? { bottom: Math.min(hud.offsetHeight, innerHeight * .62) * .85 } : { left: Math.min(440, innerWidth * .32) });
 }
 addEventListener('resize', () => applyInset());
 
@@ -290,7 +291,7 @@ $('#goHome').onclick = () => { if (document.body.classList.contains('focus')) re
 
 /* ---------- inicio ---------- */
 function renderHome() {
-  view = 'home'; cur = null; document.title = 'Moñito';
+  view = 'home'; cur = null; document.title = 'Moñito'; hudMin = false; hud.classList.remove('tree', 'min');
   S.setTree('pine', { shape: 'classic', foliage: '#1d5a44', topper: 'star', lights: 'multi' }); S.setGifts(DEMO_GIFTS, { growTo: 12 });
   setTimeout(() => { if (view === 'home') S.say('¡Hola! Soy Moñito. Haz tu árbol: empieza pelón y cada regalo lo decora.', 6000) }, booted ? 600 : 4600);
   const mine = Object.keys(keys);
@@ -406,7 +407,9 @@ function renderTree() {
   const t = cur, own = isOwner(t), open = isOpenDay() && canRead(), n = curGifts.length, opened = curGifts.filter(g => g.opened).length;
   S.setGifts(curGifts, { labels: own && open, mine: sent });
   const meta = `<div class="meta">${t.demo ? 'Árbol de ejemplo, con cartas inventadas · ' : ''}<b>${n}</b> ${n === 1 ? 'regalo' : 'regalos'} bajo el árbol · ${open || isOpenDay() ? 'ya se pueden abrir' : 'se abren el ' + fmtDate(t.openDate)}</div>`;
-  let html = `<h1>${esc(t.name)}</h1>` + meta + (isOpenDay() && !t.demo ? '' : growHTML(n, own, t));
+  if (firstViewOf(t)) hudMin = false;
+  const togTxt = hudMin ? 'Mostrar opciones' : (own ? 'Ver mi árbol' : 'Ver el árbol');
+  let html = `<button class="hudtog" id="hudTog" aria-expanded="${!hudMin}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${hudMin ? '<path d="M6 15l6-6 6 6"/>' : '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'}</svg>${togTxt}</button>${hudMin ? '<span class="hudhint">Arrastra para girarlo · toca los regalos</span>' : ''}<h1>${esc(t.name)}</h1>` + meta + (isOpenDay() && !t.demo ? '' : growHTML(n, own, t));
   const firstView = lastHud !== 't' + t.id;
   if (own) {
     if (open && n && opened === n) html += `<p class="lead">Abriste todos tus regalos. Te armamos un resumen de tu Navidad.</p><div class="row"><button class="btn hot" id="wrOpen">Tu Navidad, desenvuelta</button><button class="link" id="openNext">Volver a leer las cartas</button>${t.demo ? '<button class="link" id="mkOwn">Crear mi árbol</button>' : ''}</div>`;
@@ -422,8 +425,9 @@ function renderTree() {
       <div class="row"><button class="btn pri" id="leave">Dejar un regalo</button><button class="link" id="mkOwn">Crea el tuyo</button></div>
       ${mineHere ? `<div class="meta" style="border:0;margin-top:6px">Ya dejaste <b>${mineHere}</b> aquí. Lo verás con etiqueta dorada.</div>` : ''}`;
   }
-  hud.innerHTML = html;
+  hud.innerHTML = html; hud.classList.add('tree'); hud.classList.toggle('min', hudMin);
   const on = (s, f) => { const el = $(s); if (el) el.onclick = f };
+  on('#hudTog', () => setHudMin(!hudMin));
   on('#leave', startWizard); on('#lookEdit', openLook); on('#mkVideo', makeVideo); on('#wrOpen', openWrapped);
   if (firstView) mascotGreet(t, own, n, open);
   on('#openNext', () => openGift(curGifts.find(x => !x.opened) || curGifts[0]));
@@ -433,6 +437,18 @@ function renderTree() {
   on('#nativeShare', async () => { try { await navigator.share({ title: t.name, text: 'Déjame un regalo bajo mi árbol', url: friendLink(t) }) } catch (e) { } });
   on('#copyOwner', () => copy(ownerLink(t), 'Enlace de dueño copiado. No lo compartas'));
   applyInset(); revealHud(lastHud === 't' + t.id); lastHud = 't' + t.id;
+}
+const firstViewOf = t => lastHud !== 't' + t.id;
+function setHudMin(v) {
+  if (hudMin === v || view !== 'tree') return; hudMin = v; SFX.pop();
+  renderTree(); S.explore(v);
+}
+// en celular: si arrastras el árbol, el panel se hace chico para que lo veas completo
+{ let sx = 0, sy = 0, down = false;
+  const st = document.querySelector('#stage');
+  st.addEventListener('pointerdown', e => { down = true; sx = e.clientX; sy = e.clientY });
+  st.addEventListener('pointermove', e => { if (down && !hudMin && view === 'tree' && isMobile() && !document.body.classList.contains('focus') && !$('#sheet').classList.contains('on') && Math.hypot(e.clientX - sx, e.clientY - sy) > 18) { down = false; setHudMin(true) } });
+  addEventListener('pointerup', () => { down = false });
 }
 const shareHTML = t => `<div class="share"><button class="btn pri" id="copyLink">Copiar enlace</button><a class="btn sec" href="https://wa.me/?text=${encodeURIComponent('Déjame un regalo bajo mi árbol: ' + friendLink(t))}" target="_blank" rel="noopener">WhatsApp</a>${navigator.share ? '<button class="btn sec" id="nativeShare">Compartir</button>' : ''}<span class="code">${esc(t.id)}</span></div><details><summary>Abrir tu árbol en otro dispositivo</summary><p style="margin:4px 0 10px">Este enlace te hace dueño del árbol. Guárdalo y no lo compartas.</p><button class="btn sec" id="copyOwner">Copiar enlace de dueño</button></details>`;
 

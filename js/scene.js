@@ -826,6 +826,12 @@ export function createScene(container, labelLayer) {
     getLook: () => ({ ...look }),
     setGifts, onPick: cb => { clickCb = cb; },
     focusGift, jolt, unwrap, unfocus, home, intro,
+    // vista para explorar: la cámara se acerca al árbol y el usuario lo gira con el dedo
+    explore: on => {
+      if (!on) return home(1.1);
+      const d = new THREE.Vector3(camera.position.x, 0, camera.position.z); if (d.lengthSq() < .01) d.set(0, 0, 1); d.normalize();
+      return flyTo(d.multiplyScalar(10.5).add(new THREE.Vector3(0, 4.4, 0)), new THREE.Vector3(0, 2.3, 0), 1.1);
+    },
     calm: () => { gsap.to(stage, { intensity: 3, duration: 1 }); gsap.to(renderer, { toneMappingExposure: .9, duration: 1 }); },
     showWorkbench, hideWorkbench, wrapWorkbench,
     sparkleAtTree: () => sparkle(new THREE.Vector3(0, 6, 0), '#ffe08a', 120, 3, 1.5),
