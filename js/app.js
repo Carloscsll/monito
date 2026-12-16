@@ -295,7 +295,7 @@ function renderHome() {
   setTimeout(() => { if (view === 'home') S.say('¡Hola! Soy Moñito. Haz tu árbol: empieza pelón y cada regalo lo decora.', 6000) }, booted ? 600 : 4600);
   const mine = Object.keys(keys);
   hud.innerHTML = `<h1>Regalos que<br>se abren<br><em>en Navidad</em></h1>
-    <p class="lead">Planta tu árbol, comparte el enlace y deja que cada persona te envuelva un regalo con una carta dentro. Todos se abren juntos el 25 de diciembre, ni un día antes.</p>
+    <p class="lead">Tu árbol empieza sencillo y crece con cada regalo que te dejan: primero un adorno, luego las luces, la guirnalda dorada y la punta. Comparte tu enlace y el 25 de diciembre abres todas las cartas juntas, ni un día antes.</p>
     <div class="row"><button class="btn pri" id="hCreate">Crear mi árbol</button><button class="btn sec" id="hCode">Tengo un código</button></div>
     <div class="row" style="margin-top:6px"><button class="link" id="hDemo">Abrir un regalo de muestra</button><a class="link legal" href="/legal">Privacidad y términos</a></div>
     ${mine.length ? `<div class="meta" style="margin-top:12px">Tus árboles</div><div class="chips">${mine.map(id => `<button class="chip" data-t="${esc(id)}">${esc(names[id] || id)}</button>`).join('')}</div>` : ''}`;
