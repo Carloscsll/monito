@@ -246,6 +246,7 @@ const base = () => location.origin + location.pathname;
 // enlace corto para amigos: monito-dph.pages.dev/CODIGO (en pruebas locales usa el sitio real)
 const SITE = /^(localhost|127\.|\[::1\])/.test(location.host) ? 'https://monito-dph.pages.dev' : location.origin;
 const friendLink = t => SITE + '/' + t.id;
+const shareMsg = () => '¡Hola! 🎄 Armé mi arbolito de Navidad en Moñito. ¿Me dejas un regalito? Puede ser una cartita, una foto o lo que tú quieras. Lo abro hasta el 25 de diciembre, así que va a ser sorpresa 🎁';
 const prettyLink = t => friendLink(t).replace(/^https?:\/\//, '');
 const ownerLink = t => base() + '#o-' + t.id + '-' + keys[t.id];
 
@@ -415,7 +416,7 @@ async function makeImage() {
   $('#recT').textContent = 'Tu imagen está lista'; $('#recActs').hidden = false; $('#recImg').hidden = true;
   const save = $('#recSave'); save.href = url; save.download = file.name; save.textContent = 'Descargar';
   const share = $('#recShare'); share.textContent = 'Compartir'; share.hidden = !(navigator.canShare && navigator.canShare({ files: [file] }));
-  share.onclick = async () => { try { await navigator.share({ files: [file], title: t.name, text: 'Déjame un regalo bajo mi árbol: ' + friendLink(t) }) } catch (e) { } };
+  share.onclick = async () => { try { await navigator.share({ files: [file], title: t.name, text: shareMsg() + '\n' + friendLink(t) }) } catch (e) { } };
   $('#recClose').onclick = () => { R.classList.remove('on'); $('#recBar').parentElement.hidden = false; URL.revokeObjectURL(url) };
   gsap.from(im, { scale: .92, autoAlpha: 0, duration: .5, ease: 'back.out(1.6)' }); SFX.chord();
 }
@@ -499,7 +500,7 @@ function renderTree() {
   on('#mkOwn', () => { location.hash = ''; setTimeout(openCreate, 80) });
   const copy = async (v, msg) => { try { await navigator.clipboard.writeText(v); toast(msg) } catch (e) { toast(v, 6000) } SFX.pop() };
   on('#copyLink', () => copy(friendLink(t), 'Enlace copiado. Pásalo a tus amigos'));
-  on('#nativeShare', async () => { try { await navigator.share({ title: t.name, text: 'Déjame un regalo bajo mi árbol', url: friendLink(t) }) } catch (e) { } });
+  on('#nativeShare', async () => { try { await navigator.share({ title: t.name, text: shareMsg(), url: friendLink(t) }) } catch (e) { } });
   on('#copyOwner', () => copy(ownerLink(t), 'Enlace de dueño copiado. No lo compartas'));
   applyInset(); revealHud(lastHud === 't' + t.id); lastHud = 't' + t.id;
 }
@@ -515,7 +516,7 @@ function setHudMin(v) {
   st.addEventListener('pointermove', e => { if (down && !hudMin && view === 'tree' && isMobile() && !document.body.classList.contains('focus') && !$('#sheet').classList.contains('on') && Math.hypot(e.clientX - sx, e.clientY - sy) > 18) { down = false; setHudMin(true) } });
   addEventListener('pointerup', () => { down = false });
 }
-const shareHTML = t => `<div class="share"><button class="btn pri" id="copyLink">Copiar enlace</button>${t.demo ? '' : '<button class="btn sec" id="mkStory">Crear historia</button>'}<a class="btn sec" href="https://wa.me/?text=${encodeURIComponent('Déjame un regalo bajo mi árbol: ' + friendLink(t))}" target="_blank" rel="noopener">WhatsApp</a>${navigator.share ? '<button class="btn sec" id="nativeShare">Compartir</button>' : ''}<span class="code">${esc(t.id)}</span></div><details><summary>Abrir tu árbol en otro dispositivo</summary><p style="margin:4px 0 10px">Este enlace te hace dueño del árbol. Guárdalo y no lo compartas.</p><button class="btn sec" id="copyOwner">Copiar enlace de dueño</button></details>`;
+const shareHTML = t => `<div class="share"><button class="btn pri" id="copyLink">Copiar enlace</button>${t.demo ? '' : '<button class="btn sec" id="mkStory">Crear historia</button>'}<a class="btn sec" href="https://wa.me/?text=${encodeURIComponent(shareMsg() + '\n\n' + friendLink(t))}" target="_blank" rel="noopener">WhatsApp</a>${navigator.share ? '<button class="btn sec" id="nativeShare">Compartir</button>' : ''}<span class="code">${esc(t.id)}</span></div><details><summary>Abrir tu árbol en otro dispositivo</summary><p style="margin:4px 0 10px">Este enlace te hace dueño del árbol. Guárdalo y no lo compartas.</p><button class="btn sec" id="copyOwner">Copiar enlace de dueño</button></details>`;
 
 S.onPick(id => {
   if (id === '__focus') return tapGift();
