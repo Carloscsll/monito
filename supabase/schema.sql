@@ -385,3 +385,136 @@ select cron.schedule('monito-limpieza', '17 * * * *', $cron$
     headers := '{"Content-Type":"application/json"}'::jsonb,
     body := '{"action":"cleanup"}'::jsonb)
 $cron$);
+
+-- ============================================================
+-- v8: revisión de contenido (filtro de palabras, revisión con IA y reportes)
+-- ============================================================
+alter table public.gifts add column if not exists mod_status    text check (mod_status in ('ok','flagged'));
+alter table public.gifts add column if not exists mod_reason    text;
+alter table public.gifts add column if not exists reported_at   timestamptz;
+alter table public.gifts add column if not exists report_reason text;
+create index if not exists gifts_mod_idx on public.gifts(mod_status, created_at) where mod_status is null;
+
+-- Filtro de palabras. La misma lista vive en js/filtro.js: si cambias una, cambia la otra.
+-- Normaliza acentos, números usados como letras (p3nd3j0), letras repetidas (puuuta) y letras separadas (p u t a).
+create or replace function public._bad_text(p text) returns boolean
+language plpgsql immutable set search_path = pg_catalog as $$
+declare t text;
+begin
+  t := translate(lower(coalesce(p, '')), 'áàäâéèëêíìïîóòöôúùüûñ4@3€1!|05$7', 'aaaaeeeeiiiioooouuuunaaeeiiioosst');
+  t := ' ' || regexp_replace(t, '[^a-z]+', ' ', 'g') || ' ';
+  t := regexp_replace(t, '([a-z])\1+', '\1', 'g');
+  t := regexp_replace(t, '\m([a-z]) (?=[a-z]\M)', '\1', 'g');
+  return t ~ ('\m(putas?|putos?|putitas?|putitos?|vergas?|vergota|penes?|vaginas?|culos?|culer[oa]s?|ojete|panochas?|tetas|tetotas'
+    || '|coger|cogert[ea]|cogerm[ea]|cogem[oa]s|cogiendo|cojer|cojert[ea]|sexo|sexual|porno|porn|nudes|desnud[oa]s?|encuerad[oa]s?|mamadas?|chupamela|chupala'
+    || '|jotos?|maricon|maricones|maricas?|pendej[oa]s?|pendejadas?|idiotas?|estupid[oa]s?|imbeciles?|imbecil|mierdas?'
+    || '|chinga|chingas|chingada|chingado|chingadera|chingues|chingate|chingen|chingatumadre|malparid[oa]s?|retrasad[oa]s?|mongol[oa]s?'
+    || '|violar|violacion|violador|violad[oa]|suicidate|suicidio|matate|muerete|matarte|pedofil[oa]s?|nazis?)\M');
+end $$;
+
+-- se aplica a todo lo que entra, venga de la página o del servidor
+create or replace function public._check_text() returns trigger
+language plpgsql set search_path = public, pg_catalog as $$
+begin
+  if TG_TABLE_NAME = 'trees' then
+    if _bad_text(new.name) then raise exception 'texto_no_permitido'; end if;
+  elsif _bad_text(new.from_name || ' ' || new.message) then
+    raise exception 'texto_no_permitido';
+  end if;
+  return new;
+end $$;
+drop trigger if exists gifts_check_text on public.gifts;
+create trigger gifts_check_text before insert or update of from_name, message on public.gifts
+  for each row execute function public._check_text();
+drop trigger if exists trees_check_text on public.trees;
+create trigger trees_check_text before insert or update of name on public.trees
+  for each row execute function public._check_text();
+
+-- los regalos marcados por la revisión o reportados por su dueño ya no aparecen
+create or replace function public.get_tree(p_id text)
+returns json language sql stable security definer set search_path = public, pg_catalog as $$
+  select json_build_object(
+    'id', t.id, 'name', t.name, 'open_date', t.open_date, 'style', t.style, 'tz', t.tz,
+    'look', json_build_object('shape', t.look_shape, 'foliage', t.look_foliage, 'topper', t.look_topper, 'lights', t.look_lights),
+    'is_open', _is_open(t),
+    'gifts', coalesce((
+      select json_agg(json_build_object('id', g.id, 'shape', g.shape, 'finish', g.finish, 'color', g.color, 'ribbon', g.ribbon,
+             'pattern', g.pattern, 'opened', g.opened, 'created_at', g.created_at) order by g.created_at)
+      from gifts g where g.tree_id = t.id and coalesce(g.media_status, 'ready') <> 'pending'
+        and g.mod_status is distinct from 'flagged' and g.reported_at is null), '[]'::json))
+  from trees t where t.id = upper(btrim(p_id))
+$$;
+
+create or replace function public.owner_gifts(p_tree text, p_key text, p_early boolean default false)
+returns json language plpgsql stable security definer set search_path = public, pg_catalog as $$
+declare t trees;
+begin
+  if not _is_owner(p_tree, p_key) then raise exception 'llave_invalida'; end if;
+  select * into t from trees where id = upper(p_tree);
+  if not _is_open(t) then raise exception 'aun_cerrado'; end if;
+  return coalesce((select json_agg(json_build_object('id', g.id, 'from', g.from_name, 'message', g.message,
+      'shape', g.shape, 'finish', g.finish, 'color', g.color, 'ribbon', g.ribbon, 'pattern', g.pattern, 'surprise', g.surprise,
+      'media', case when g.media_status = 'ready' then g.media_kind end, 'media_gone', g.media_status = 'purged',
+      'opened', g.opened, 'created_at', g.created_at) order by g.created_at)
+    from gifts g where g.tree_id = t.id and coalesce(g.media_status, 'ready') <> 'pending'
+      and g.mod_status is distinct from 'flagged' and g.reported_at is null), '[]'::json);
+end $$;
+
+-- el dueño reporta un regalo: deja de verse y queda para revisión
+create or replace function public.report_gift(p_tree text, p_key text, p_gift uuid, p_reason text)
+returns void language plpgsql volatile security definer set search_path = public, pg_catalog as $$
+begin
+  if not _is_owner(p_tree, p_key) then raise exception 'llave_invalida'; end if;
+  update gifts set reported_at = now(), report_reason = left(btrim(coalesce(p_reason, '')), 200)
+    where id = p_gift and tree_id = upper(p_tree) and reported_at is null;
+end $$;
+grant execute on function public.report_gift(text,text,uuid,text) to anon, authenticated;
+
+-- solo el servidor: regalos por revisar, guardar el resultado y cancelar un pedido rechazado
+create or replace function public._mod_queue(p_limit int)
+returns table(id uuid, tree_id text, from_name text, message text, media_kind text, media_status text, media_path text, media_mime text)
+language sql stable security definer set search_path = public, pg_catalog as $$
+  select g.id, g.tree_id, g.from_name, g.message, g.media_kind, g.media_status, g.media_path, g.media_mime
+    from gifts g where g.mod_status is null and coalesce(g.media_status, 'ready') = 'ready'
+    order by g.created_at limit greatest(1, least(p_limit, 100))
+$$;
+create or replace function public._mod_set(p_gift uuid, p_status text, p_reason text)
+returns void language sql volatile security definer set search_path = public, pg_catalog as $$
+  update gifts set mod_status = p_status, mod_reason = left(p_reason, 300) where id = p_gift;
+$$;
+create or replace function public._media_cancel(p_order uuid)
+returns text language plpgsql volatile security definer set search_path = public, pg_catalog as $$
+declare v_path text;
+begin
+  delete from gifts g using orders o where o.id = p_order and o.status = 'pending' and g.id = o.gift_id
+    returning g.media_path into v_path;
+  return v_path;
+end $$;
+create or replace function public._media_gift(p_order uuid)
+returns json language sql stable security definer set search_path = public, pg_catalog as $$
+  select json_build_object('gift', g.id, 'from', g.from_name, 'message', g.message, 'kind', g.media_kind,
+         'path', g.media_path, 'mime', g.media_mime, 'status', o.status)
+    from orders o join gifts g on g.id = o.gift_id where o.id = p_order
+$$;
+revoke all on function public._mod_queue(int), public._mod_set(uuid,text,text), public._media_cancel(uuid), public._media_gift(uuid)
+  from public, anon, authenticated;
+grant execute on function public._mod_queue(int), public._mod_set(uuid,text,text), public._media_cancel(uuid), public._media_gift(uuid)
+  to service_role;
+
+-- para revisar a mano: regalos marcados por la IA o reportados (Table Editor > revision)
+create or replace view public.revision with (security_invoker = true) as
+  select g.id, g.tree_id, g.created_at, g.from_name, g.message, g.media_kind, g.mod_status, g.mod_reason, g.reported_at, g.report_reason,
+         o.status as pago, o.provider, o.amount, o.provider_payment_id
+    from gifts g left join orders o on o.gift_id = g.id
+   where g.mod_status = 'flagged' or g.reported_at is not null
+   order by coalesce(g.reported_at, g.created_at) desc;
+revoke all on public.revision from anon, authenticated;
+
+-- la limpieza (y la revisión con IA) corre cada 10 minutos
+select cron.unschedule('monito-limpieza') where exists (select 1 from cron.job where jobname = 'monito-limpieza');
+select cron.schedule('monito-limpieza', '*/10 * * * *', $cron$
+  select net.http_post(
+    url := 'https://iaccjufpxiyynkkiylvm.supabase.co/functions/v1/media',
+    headers := '{"Content-Type":"application/json"}'::jsonb,
+    body := '{"action":"cleanup"}'::jsonb)
+$cron$);

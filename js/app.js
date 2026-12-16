@@ -2,7 +2,8 @@
 import gsap from 'gsap';
 import { SplitText } from 'gsap/SplitText.js';
 import { DrawSVGPlugin } from 'gsap/DrawSVGPlugin.js';
-import * as M from './media.js?v=1';
+import * as M from './media.js?v=2';
+import { badText } from './filtro.js?v=1';
 gsap.registerPlugin(SplitText, DrawSVGPlugin);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -178,7 +179,7 @@ const DEMO_GIFTS = [
   { id: 'd4', createdAt: demoDay(9), from: 'Sofi', shape: 'flat', finish: 'holo', color: '#9c93cf', ribbon: '#c0c4cc', pattern: 'solid', surprise: 'snow', message: 'Ojalá nieve donde estés. Si no, aquí te mando un poquito.' },
   { id: 'd5', createdAt: demoDay(14), from: 'Diego', shape: 'cube', finish: 'metal', color: '#c9a03c', ribbon: '#1d1d1f', pattern: 'stars', surprise: 'stars', message: 'Brindo por más noches de juegos de mesa donde siempre pierdes. Feliz Navidad, campeón.' },
   { id: 'd6', createdAt: demoDay(18), from: 'Vale', shape: 'tall', finish: 'gloss', color: '#2f7f86', ribbon: '#e48ea6', pattern: 'checks', surprise: 'confetti', message: 'Para la persona más paciente que conozco: gracias por escuchar todos mis audios de 7 minutos.' }];
-const ERRS = { nombre_invalido: 'Ponle un nombre de 1 a 40 letras.', demasiadas_solicitudes: 'Hay mucho movimiento. Espera un minuto e inténtalo otra vez.', arbol_no_existe: 'Ese árbol ya no existe.', arbol_lleno: 'Este árbol ya está lleno de regalos.', llave_invalida: 'Ese enlace de dueño no es válido.', aun_cerrado: 'Todavía no es Navidad. Los regalos se abren el 25 de diciembre.' };
+const ERRS = { texto_no_permitido: 'Ese texto tiene palabras que no se permiten en Moñito. Cámbialas para continuar.', nombre_invalido: 'Ponle un nombre de 1 a 40 letras.', demasiadas_solicitudes: 'Hay mucho movimiento. Espera un minuto e inténtalo otra vez.', arbol_no_existe: 'Ese árbol ya no existe.', arbol_lleno: 'Este árbol ya está lleno de regalos.', llave_invalida: 'Ese enlace de dueño no es válido.', aun_cerrado: 'Todavía no es Navidad. Los regalos se abren el 25 de diciembre.' };
 const errMsg = e => { const m = String(e && e.message || e); const k = Object.keys(ERRS).find(k => m.includes(k)); return k ? ERRS[k] : (/Failed to fetch|NetworkError|Load failed/.test(m) ? 'Sin conexión. Revisa tu internet.' : 'Algo salió mal. Inténtalo otra vez.') };
 async function rpc(fn, args) {
   const h = { 'apikey': CFG.supabaseKey, 'Content-Type': 'application/json' }; if (/^eyJ/.test(CFG.supabaseKey)) h.Authorization = 'Bearer ' + CFG.supabaseKey;
@@ -219,6 +220,7 @@ const store = {
   },
   async checkOwner(id, key) { if (API) return rpc('check_owner', { p_tree: id, p_key: key }); return !!local.trees[id] },
   async markOpened(id, gid) { if (id === 'DEMO') { demoOpened.add(gid); return } if (API) { try { await rpc('mark_opened', { p_tree: id, p_key: keys[id], p_gift: gid }) } catch (e) { console.warn(e) } } else { const g = (local.gifts[id] || []).find(x => x.id === gid); if (g) { g.opened = true; saveLocal() } } },
+  async reportGift(id, gid) { if (API) return rpc('report_gift', { p_tree: id, p_key: keys[id], p_gift: gid, p_reason: 'contenido ofensivo' }); local.gifts[id] = (local.gifts[id] || []).filter(x => x.id !== gid); saveLocal() },
   async deleteGift(id, gid) { if (API) return rpc('delete_gift', { p_tree: id, p_key: keys[id], p_gift: gid }); local.gifts[id] = (local.gifts[id] || []).filter(x => x.id !== gid); saveLocal() }
 };
 const demoOpened = new Set();
@@ -591,7 +593,7 @@ async function tapGift() {
 function showLetter() {
   const L = $('#letter'), who = cur && !cur.demo && /^el árbol de /i.test(cur.name) ? cur.name.replace(/^el árbol de /i, '') : 'ti';
   $('#lTo').textContent = 'Para ' + who + ','; $('#lFrom').textContent = '— ' + (og.from || 'Alguien');
-  $('#lActs').classList.remove('on'); $('#lDel').hidden = !!cur.demo; $('#lDel').textContent = 'Borrar este regalo';
+  $('#lActs').classList.remove('on'); $('#lDel').hidden = $('#lRep').hidden = !!cur.demo; $('#lDel').textContent = 'Borrar este regalo'; $('#lRep').textContent = 'Reportar'; repArm = false;
   const left = curGifts.filter(x => !x.opened && x.id !== og.id).length; $('#lNext').textContent = left ? `Siguiente regalo (${left})` : 'Ver tu Navidad, desenvuelta';
   const MB = $('#lMedia'); MB.hidden = !(og.media || og.mediaGone); MB.className = 'media' + (og.media ? ' ' + og.media : ' gone');
   MB.innerHTML = og.media ? '<div class="ph">Abriendo…</div>' : og.mediaGone ? '<p>Este regalo traía una foto, un audio o un video. Se borró el 1 de febrero, como todos.</p>' : '';
@@ -642,6 +644,11 @@ async function closeOpen(next) {
 $('#fClose').onclick = () => closeOpen();
 $('#lNext').onclick = async () => { const nx = curGifts.find(x => !x.opened); if (nx) return closeOpen(nx); await closeOpen(null); if (allOpened()) setTimeout(openWrapped, 350) };
 $('#lAgain').onclick = () => burst(og.surprise || 'confetti');
+let repArm = false;
+$('#lRep').onclick = async () => {
+  if (!repArm) { repArm = true; $('#lRep').textContent = '¿Reportar por contenido ofensivo? Toca otra vez'; return }
+  try { await store.reportGift(cur.id, og.id); curGifts = curGifts.filter(x => x.id !== og.id); toast('Gracias. Quitamos este regalo y lo vamos a revisar.', 4500); closeOpen() } catch (e) { toast(errMsg(e)) }
+};
 $('#lDel').onclick = async () => { if (!delArm) { delArm = true; $('#lDel').textContent = '¿Seguro? Toca otra vez para borrarlo'; return } try { await store.deleteGift(cur.id, og.id); curGifts = curGifts.filter(x => x.id !== og.id); toast('Regalo borrado'); closeOpen() } catch (e) { toast(errMsg(e)) } };
 addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (document.body.classList.contains('focus')) closeOpen(); else if ($('.dlg.on')) closeDlg(); else if ($('#sheet').classList.contains('on')) closeSheet() });
 
@@ -741,6 +748,7 @@ async function saveLook() {
 }
 async function createSubmit() {
   const name = (newTree.name || '').trim(), date = defaultOpen(); if (!name) { step = 0; renderSheet(); $('#shErr').textContent = 'Ponle nombre a tu árbol.'; return }
+  if (badText(name)) { step = 0; renderSheet(); $('#shErr').textContent = ERRS.texto_no_permitido; return }
   const btn = $('#shNext'); btn.disabled = true; let r;
   try { r = await store.createTree(name, date, newTree.style); keys[r.id] = r.owner_key; await store.setLook(r.id, newTree.style, newTree.look) } catch (e) { $('#shErr').textContent = errMsg(e); btn.disabled = false; return }
   btn.disabled = false; keys[r.id] = r.owner_key; names[r.id] = name; saveKeys(); closeSheet(true); SFX.magic();
@@ -810,7 +818,7 @@ async function startRec() {
   let err = null; try { const m = await mrec.ctl.done; setMedia(m); SFX.pop() } catch (e) { err = e } stopCapture(); renderSheet();
   if (err) $('#shErr').textContent = M.mediaError(err);
 }
-const PAY_ERR = { pagos_no_configurados: 'Los pagos todavía no están activos. Por ahora deja una carta.', pago_no_disponible: 'El servicio de pago no respondió. Inténtalo en un momento.', archivo_pesado: 'El archivo es muy pesado. Graba algo más corto.', tipo_invalido: 'Ese tipo de archivo no se puede enviar.', falta_firma: 'Firma tu regalo para que sepa de quién es.' };
+const PAY_ERR = { texto_no_permitido: 'Tu carta tiene palabras que no se permiten en Moñito. Cámbialas para enviarla.', pagos_no_configurados: 'Los pagos todavía no están activos. Por ahora deja una carta.', pago_no_disponible: 'El servicio de pago no respondió. Inténtalo en un momento.', archivo_pesado: 'El archivo es muy pesado. Graba algo más corto.', tipo_invalido: 'Ese tipo de archivo no se puede enviar.', falta_firma: 'Firma tu regalo para que sepa de quién es.' };
 const payErr = e => { const m = String(e?.message || e); const k = Object.keys(PAY_ERR).find(k => m.includes(k)); return k ? PAY_ERR[k] : /subida/.test(m) ? 'No se pudo subir el archivo. Revisa tu internet e inténtalo otra vez.' : errMsg(e) };
 async function wrapPaid() {
   const k = wz.kind, m = wz.media, btn = $('#shNext'), back = $('#shBack'), err = $('#shErr');
@@ -822,6 +830,10 @@ async function wrapPaid() {
     const prov = payProv.includes(wz.prov) ? wz.prov : payProv[0];
     const o = await mediaApi('order', { ...g, tree: cur.id, kind: k, mime: m.mime, size: m.blob.size, site: location.origin, provider: prov });
     await M.uploadSigned(o.upload, m.blob, m.mime, CFG.supabaseKey, p => busy(`Subiendo tu ${NOUN[k]}… ${Math.round(p * 100)}%`));
+    busy(`Revisando tu ${NOUN[k]}…`);
+    const frames = k === 'video' ? await M.videoFrames(m.blob) : [];
+    let pc = null; try { pc = await mediaApi('precheck', { order: o.order, frames }) } catch (e) { console.warn(e) }
+    if (pc && pc.ok === false) { busy(''); err.textContent = `Tu ${NOUN[k]} o tu carta parecen tener contenido que no se permite en Moñito (sexual, ofensivo o violento). No se te cobró nada. Cámbialo para enviarlo.`; btn.disabled = back.disabled = false; return }
     LS.set('mn-pay', { order: o.order, tree: cur.id, gift: o.gift, kind: k, at: Date.now() }); LS.set('mn-draft-' + cur.id, '');
     busy(prov === 'stripe' ? 'Te llevamos a pagar con tarjeta…' : 'Te llevamos a Mercado Pago para pagar…'); SFX.chord();
     setTimeout(() => { location.href = o.pay }, 450);
@@ -866,9 +878,22 @@ async function wizNext() {
     if (paid && !wz.media) { $('#shErr').textContent = wz.kind === 'photo' ? 'Elige una foto primero.' : `Graba tu ${NOUN[wz.kind]} primero.`; return }
     if (!paid && (wz.message || '').trim().length < 3) { $('#shErr').textContent = 'Escribe al menos unas palabras.'; $('#wMsg').focus(); return }
     if (!(wz.from || '').trim()) { $('#shErr').textContent = 'Firma tu regalo para que sepa de quién es.'; $('#wFrom').focus(); return }
-    LS.set('mn-name', wz.from.trim()); return paid ? wrapPaid() : wrap();
+    if (badText(wz.from + ' ' + (wz.message || ''))) { $('#shErr').textContent = 'Tu carta tiene palabras que no se permiten en Moñito. Cámbialas para enviarla.'; return }
+    LS.set('mn-name', wz.from.trim());
+    if (!paid && !(await letterOK())) return;
+    return paid ? wrapPaid() : wrap();
   }
   step++; renderSheet(); SFX.tick();
+}
+// revisión con IA de la carta antes de envolverla (si el servicio no responde, se envía y se revisa después)
+async function letterOK() {
+  if (!API) return true;
+  const btn = $('#shNext'), err = $('#shErr'); btn.disabled = true; err.classList.add('busy'); err.textContent = 'Revisando tu carta…';
+  let r = null;
+  try { r = await Promise.race([mediaApi('check', { from: wz.from.trim(), message: (wz.message || '').trim() }), new Promise(z => setTimeout(() => z(null), 5000))]) } catch (e) { }
+  btn.disabled = false; err.classList.remove('busy'); err.textContent = '';
+  if (r && r.ok === false) { err.textContent = 'Tu carta parece tener contenido que no se permite en Moñito (sexual, ofensivo o violento). Cámbiala para enviarla.'; return false }
+  return true;
 }
 async function wrap() {
   const g = { from: wz.from.trim(), message: wz.message.trim(), shape: wz.shape, finish: wz.finish, color: wz.color, ribbon: wz.ribbon, pattern: wz.pattern, surprise: wz.surprise };

@@ -1,6 +1,6 @@
 // Moñito · función "media" (Supabase Edge Function)
 // Crea pedidos de foto/audio/video, confirma pagos (Mercado Pago o Stripe) y da enlaces temporales al dueño.
-// Secretos (Edge Functions > Secrets): MP_ACCESS_TOKEN y/o STRIPE_SECRET_KEY.  Opcional: SITE_URLS (separadas por coma).
+// Secretos (Edge Functions > Secrets): MP_ACCESS_TOKEN y/o STRIPE_SECRET_KEY.  OPENAI_API_KEY para revisar contenido con IA.  Opcional: SITE_URLS (separadas por coma).
 // Al desplegar: desactiva "Verify JWT" (la página usa la clave publishable y los avisos de pago no mandan JWT).
 // Los avisos (webhooks) nunca se creen tal cual: siempre se vuelve a preguntar el pago a Mercado Pago o a Stripe.
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -11,6 +11,7 @@ try { SERVICE = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}').default
 if (!SERVICE) SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 const MP = Deno.env.get('MP_ACCESS_TOKEN') || '';
 const STRIPE = Deno.env.get('STRIPE_SECRET_KEY') || '';
+const OPENAI = Deno.env.get('OPENAI_API_KEY') || '';
 const SITES = (Deno.env.get('SITE_URLS') || 'https://monito-dph.pages.dev').split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean);
 const db = createClient(SB_URL, SERVICE, { auth: { persistSession: false } });
 const BUCKET = 'media';
@@ -19,7 +20,7 @@ const PRICE: Record<string, number> = { photo: 10, audio: 15, video: 25 };
 const TITLE: Record<string, string> = { photo: 'Foto en tu regalo de Moñito', audio: 'Audio en tu regalo de Moñito', video: 'Video en tu regalo de Moñito' };
 const MIME: Record<string, RegExp> = { photo: /^image\/(jpeg|webp|png)$/, audio: /^audio\/(mp4|webm|ogg|mpeg|aac|x-m4a)$/, video: /^video\/(mp4|webm|quicktime)$/ };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const KNOWN = ['arbol_no_existe', 'arbol_lleno', 'demasiadas_solicitudes', 'llave_invalida', 'aun_cerrado', 'tipo_invalido'];
+const KNOWN = ['texto_no_permitido', 'arbol_no_existe', 'arbol_lleno', 'demasiadas_solicitudes', 'llave_invalida', 'aun_cerrado', 'tipo_invalido'];
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -35,6 +36,64 @@ const fail = (e: unknown, status = 400) => {
 };
 
 const bg = (p: Promise<unknown>) => { const w = (globalThis as any).EdgeRuntime?.waitUntil; w ? w.call((globalThis as any).EdgeRuntime, p) : p.catch(console.error) };
+
+// ---------- revisión de contenido con IA (OpenAI, modelo de moderación gratuito) ----------
+// Devuelve null si no se pudo revisar (sin clave o error): en ese caso se vuelve a intentar después.
+const STRICT = ['sexual', 'sexual/minors', 'hate', 'hate/threatening', 'harassment/threatening', 'self-harm', 'self-harm/intent',
+  'self-harm/instructions', 'violence/graphic', 'illicit/violent'];
+async function moderate(input: unknown[]): Promise<string | null> {
+  if (!OPENAI || !input.length) return OPENAI ? '' : null;
+  const r = await fetch('https://api.openai.com/v1/moderations', {
+    method: 'POST', headers: { Authorization: `Bearer ${OPENAI}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: 'omni-moderation-latest', input }),
+  });
+  if (!r.ok) { console.error('moderation', r.status, (await r.text()).slice(0, 300)); return null }
+  const res = (await r.json()).results?.[0]; if (!res) return null;
+  const c = res.categories || {}, sc = res.category_scores || {};
+  const hit = STRICT.filter(k => c[k]);
+  if ((sc['harassment'] || 0) > .7) hit.push('harassment');
+  if ((sc['violence'] || 0) > .85) hit.push('violence');
+  return hit.join(',');  // '' = todo bien
+}
+const modText = (from: string, message: string) => moderate([{ type: 'text', text: `${from}\n${message}`.trim() }]);
+const modImage = (url: string) => moderate([{ type: 'image_url', image_url: { url } }]);
+async function transcribe(path: string, mime: string): Promise<string | null> {
+  if (!OPENAI) return null;
+  const { data, error } = await db.storage.from(BUCKET).download(path); if (error || !data) return null;
+  const ext = ({ 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'm4a', 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'video/mp4': 'mp4', 'video/webm': 'webm' } as Record<string, string>)[mime];
+  if (!ext) return null;
+  const f = new FormData(); f.append('model', 'gpt-4o-mini-transcribe'); f.append('language', 'es'); f.append('file', new File([data], 'regalo.' + ext, { type: mime }));
+  const r = await fetch('https://api.openai.com/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${OPENAI}` }, body: f });
+  if (!r.ok) { console.error('transcribe', r.status, (await r.text()).slice(0, 200)); return null }
+  return String((await r.json()).text || '');
+}
+// Revisa un regalo completo. frames: imágenes del video que manda la página (data:image/jpeg).
+async function reviewGift(g: { from: string; message: string; kind?: string; path?: string; mime?: string }, frames: string[] = []): Promise<string | null> {
+  const parts: (string | null)[] = [await modText(g.from, g.message)];
+  if (g.kind === 'photo' && g.path) {
+    const { data } = await db.storage.from(BUCKET).createSignedUrl(g.path, 300);
+    parts.push(data?.signedUrl ? await modImage(data.signedUrl) : null);
+  }
+  if ((g.kind === 'audio' || g.kind === 'video') && g.path && g.mime) {
+    const said = await transcribe(g.path, g.mime);
+    if (said !== null && said.trim()) parts.push(await modText('', said));
+  }
+  for (const fr of frames.slice(0, 3)) parts.push(await modImage(fr));
+  const bad = parts.filter(x => x).join(',');
+  if (bad) return bad;
+  return parts.includes(null) ? null : '';
+}
+// cada 10 minutos: revisa lo que no se pudo revisar al enviarse (cartas, y regalos cuyo aviso llegó sin revisión)
+async function sweep() {
+  if (!OPENAI) return;
+  const { data } = await db.rpc('_mod_queue', { p_limit: 40 });
+  for (const g of (data || []) as any[]) {
+    const bad = await reviewGift({ from: g.from_name, message: g.message, kind: g.media_kind, path: g.media_path, mime: g.media_mime });
+    if (bad === null) continue;
+    await db.rpc('_mod_set', { p_gift: g.id, p_status: bad ? 'flagged' : 'ok', p_reason: bad || null });
+    if (bad) console.warn('regalo marcado', g.id, bad);
+  }
+}
 
 async function cleanup() {
   for (const fn of ['_media_expire', '_media_purge']) {
@@ -130,7 +189,31 @@ Deno.serve(async req => {
 
   try {
     // la llama Supabase Cron cada hora: borra pedidos sin pagar y, desde el 1 de febrero, los archivos
-    if (b.action === 'cleanup') { await cleanup(); return json({ ok: true }) }
+    if (b.action === 'cleanup') { await cleanup(); await sweep(); return json({ ok: true }) }
+
+    // revisión rápida de la carta antes de enviarla (la base de datos vuelve a revisar con su filtro y la IA otra vez después)
+    if (b.action === 'check') {
+      const bad = await modText(String(b.from || '').slice(0, 30), String(b.message || '').slice(0, 600));
+      return json({ ok: !bad });
+    }
+
+    // revisa la foto, el audio o el video ya subido, antes de mandar a pagar; si no pasa, se cancela y no se cobra
+    if (b.action === 'precheck') {
+      const order = String(b.order || '');
+      if (!UUID.test(order)) return json({ error: 'pedido_invalido' }, 400);
+      const { data: g } = await db.rpc('_media_gift', { p_order: order });
+      if (!g || g.status !== 'pending') return json({ error: 'pedido_invalido' }, 400);
+      const frames = (Array.isArray(b.frames) ? b.frames : []).filter((f: unknown) => typeof f === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(f) && f.length < 400_000);
+      const bad = await reviewGift({ from: g.from, message: g.message, kind: g.kind, path: g.path, mime: g.mime }, g.kind === 'video' ? frames : []);
+      if (bad) {
+        const { data: path } = await db.rpc('_media_cancel', { p_order: order });
+        if (path) await db.storage.from(BUCKET).remove([path]);
+        console.warn('pedido rechazado', order, bad);
+        return json({ ok: false });
+      }
+      if (bad === '') await db.rpc('_mod_set', { p_gift: g.gift, p_status: 'ok', p_reason: null });
+      return json({ ok: true });
+    }
 
     if (b.action === 'config') return json({ providers: [MP && 'mercadopago', STRIPE && 'stripe'].filter(Boolean) });
 

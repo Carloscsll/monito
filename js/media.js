@@ -102,6 +102,26 @@ export async function videoFromFile(file, onProgress) {
   finally { ac?.close(); URL.revokeObjectURL(url); tracks.forEach(t => t.stop()) }
 }
 
+// Tres imágenes pequeñas del video (inicio, mitad y final) para revisarlo antes de pagar.
+export async function videoFrames(blob, n = 3) {
+  const url = URL.createObjectURL(blob), v = document.createElement('video');
+  v.src = url; v.muted = true; v.playsInline = true; v.preload = 'auto';
+  try {
+    await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = rej; setTimeout(rej, 8000) });
+    let dur = v.duration;
+    if (!isFinite(dur)) { v.currentTime = 1e6; await new Promise(r => { v.onseeked = r; setTimeout(r, 2000) }); dur = isFinite(v.duration) ? v.duration : v.currentTime || 1 }
+    const s = Math.min(1, 384 / Math.max(v.videoWidth || 384, v.videoHeight || 384));
+    const c = document.createElement('canvas'); c.width = Math.round((v.videoWidth || 384) * s); c.height = Math.round((v.videoHeight || 384) * s);
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      v.currentTime = Math.max(0, Math.min(dur - .05, dur * (i + .5) / n));
+      await new Promise(r => { v.onseeked = r; setTimeout(r, 2500) });
+      c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); out.push(c.toDataURL('image/jpeg', .7));
+    }
+    return out;
+  } catch (e) { return [] } finally { URL.revokeObjectURL(url) }
+}
+
 // Sube con barra de progreso a la URL firmada que da el servidor (válida unos minutos).
 export function uploadSigned(url, blob, mime, apikey, onProgress) {
   return new Promise((res, rej) => {
