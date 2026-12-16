@@ -129,6 +129,9 @@ Deno.serve(async req => {
   try { b = await req.json() } catch { return json({ error: 'json' }, 400) }
 
   try {
+    // la llama Supabase Cron cada hora: borra pedidos sin pagar y, desde el 1 de febrero, los archivos
+    if (b.action === 'cleanup') { await cleanup(); return json({ ok: true }) }
+
     if (b.action === 'config') return json({ providers: [MP && 'mercadopago', STRIPE && 'stripe'].filter(Boolean) });
 
     if (b.action === 'order') {

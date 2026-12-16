@@ -373,3 +373,15 @@ returns void language sql volatile security definer set search_path = public, pg
 $$;
 revoke all on function public._media_ref(uuid,text) from public, anon, authenticated;
 grant execute on function public._media_ref(uuid,text) to service_role;
+
+-- ============================================================
+-- v7: limpieza automática cada hora (Supabase Cron + pg_net)
+-- ============================================================
+create extension if not exists pg_cron;
+create extension if not exists pg_net;
+select cron.schedule('monito-limpieza', '17 * * * *', $cron$
+  select net.http_post(
+    url := 'https://iaccjufpxiyynkkiylvm.supabase.co/functions/v1/media',
+    headers := '{"Content-Type":"application/json"}'::jsonb,
+    body := '{"action":"cleanup"}'::jsonb)
+$cron$);
