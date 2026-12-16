@@ -825,7 +825,7 @@ function renderSheet() {
     <div class="lbl">Sorpresa al abrir</div><div class="tiles two">${SURPRISES.map(([k, l]) => `<button class="tile wide" ${pressed(wz.surprise === k)} data-k="surprise" data-v="${k}">${l}<small>toca para probar</small></button>`).join('')}</div>`;
   if (step === 2) {
     const k = wz.kind || 'letter', paid = k !== 'letter';
-    B.innerHTML = (mediaOK() ? `<div class="lbl">¿Qué le vas a dejar?</div><div class="tiles kinds">${KINDS.filter(x => x[0] !== 'audio' || M.canRecord).map(([kk, l, price]) => `<button class="tile" ${pressed(k === kk)} data-kind="${kk}">${ICON[kk]}${l}<small>${price ? '$' + price : 'gratis'}</small></button>`).join('')}</div>${mediaPanel()}` : '')
+    B.innerHTML = (mediaOK() ? `<div class="lbl">¿Qué le vas a dejar?</div><div class="kinds">${KINDS.filter(x => x[0] !== 'audio' || M.canRecord).map(([kk, l, price]) => `<button class="kind k-${kk}" ${pressed(k === kk)} data-kind="${kk}"><span class="kic">${ICON[kk]}</span><span class="kt"><b>${l}</b><em>${KHINT[kk]}</em></span><small class="kp">${price ? '$' + price : 'Gratis'}</small></button>`).join('')}</div>${mediaPanel()}` : '')
       + `<div class="lbl">${paid ? 'Unas palabras <span>opcional</span>' : 'Tu mensaje'}</div><textarea class="field${paid ? ' short' : ''}" id="wMsg" maxlength="600" placeholder="${paid ? 'Para acompañarlo…' : 'Querido/a…'}">${esc(wz.message)}</textarea><div class="hint" id="wCnt"></div>
       <div class="lbl">Firma</div><input class="field" id="wFrom" maxlength="30" placeholder="Tu nombre" value="${esc(wz.from)}">`;
     const m = $('#wMsg'), cn = () => $('#wCnt').textContent = m.value.length + ' / 600'; cn();
@@ -869,6 +869,7 @@ const ICON = { letter: svgI('<rect x="3.5" y="6" width="17" height="12" rx="2"/>
   audio: svgI('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21"/>'), video: svgI('<rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5l5-3v9l-5-3z"/>'), up: svgI('<path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/>') };
 const KINDS = [['letter', 'Carta', 0], ['photo', 'Foto', 10], ['audio', 'Audio', 15], ['video', 'Video', 25]];
 const NOUN = { photo: 'foto', audio: 'audio', video: 'video' };
+const KHINT = { letter: 'Solo palabras', photo: 'Un recuerdo', audio: 'Tu voz, 50\u00a0s', video: 'Un saludo, 25\u00a0s' };
 const PRICE = k => KINDS.find(x => x[0] === k)?.[2] || 0;
 const mediaOK = () => API && cur && !cur.demo;
 // Logos de marcas (Simple Icons, CC0)

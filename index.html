@@ -270,7 +270,21 @@ body.wrapped .hud,body.wrapped .top{visibility:hidden}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition-duration:.01ms!important}}
 
 /* foto, audio o video */
-.kinds .tile small,.pays .tile small{font:600 12.5px var(--sans);opacity:.75}
+.pays .tile small{font:600 12.5px var(--sans);opacity:.75}
+.kinds{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.kind{--k:#9a7314;--kb:#f6ead0;position:relative;border:2px solid transparent;border-radius:16px;background:var(--light);color:var(--ink);padding:12px 12px 12px 10px;display:flex;align-items:center;gap:10px;text-align:left;min-height:74px;box-shadow:0 1px 0 #18211e14,0 4px 12px -8px #18211e40;transition:background .2s,border-color .2s,transform .15s}
+.kind:active{transform:scale(.97)}
+.k-photo{--k:#1f7f74;--kb:#dcf1ed}.k-audio{--k:#6a4dbd;--kb:#ebe5fb}.k-video{--k:#c03a59;--kb:#fbe3e8}
+.kind .kic{flex:none;width:42px;height:42px;border-radius:13px;display:grid;place-items:center;background:var(--kb);color:var(--k);transition:background .2s,color .2s}
+.kind .kic svg{width:24px;height:24px}
+.kind .kt{display:flex;flex-direction:column;min-width:0;gap:1px}
+.kind b{font:700 16px var(--sans);letter-spacing:-.01em}
+.kind em{font:italic 400 14.5px/1.2 var(--serif);color:var(--muted)}
+.kind .kp{position:absolute;top:8px;right:10px;font:700 12px var(--sans);color:var(--k)}
+.kind[aria-pressed=true]{background:var(--kb);border-color:var(--k)}
+.kind[aria-pressed=true] .kic{background:var(--k);color:#fff}
+.kind:focus-visible{outline:3px solid var(--k);outline-offset:2px}
+@media (max-width:360px){.kind em{font-size:13px}.kind .kic{width:36px;height:36px}}
 .link.legal{margin-left:14px;opacity:.75;text-decoration:none}.mnote.pay a{color:inherit;text-underline-offset:2px}
 .tiles.pays{grid-template-columns:1fr 1fr;gap:10px}
 .pays .tile{min-height:92px;padding:12px 8px 10px;gap:7px;border:2px solid transparent;transition:background .2s,color .2s,border-color .2s,transform .15s}
@@ -389,6 +403,6 @@ textarea.field.short{min-height:96px}
 <div class="toast" id="toast" role="status"></div>
 
 <script src="config.js?v=2"></script>
-<script type="module" src="js/app.js?v=38"></script>
+<script type="module" src="js/app.js?v=40"></script>
 </body>
 </html>
