@@ -251,6 +251,8 @@ export function createScene(container, labelLayer) {
   };
   let SH = SHAPES_T.classic;
   const topY = () => BASE + SH.step * SH.tiers;
+  // punta real del último piso: la estrella se apoya ahí, no atravesada por el cono
+  const tipY = () => BASE + SH.step * (SH.tiers - 1) + SH.h * (SH.kind === 'disc' ? 1 : .9);
   const radiusAt = y => { const t = (y - BASE) / (SH.step * SH.tiers); return Math.max(.12, SH.r * (1 - t) + .15); };
   // radio de la superficie donde van luces y adornos
   const surfR = (y, k = .9, add = .1) => { if (SH.kind !== 'disc') return radiusAt(y) * k + add; const i = Math.max(0, Math.min(SH.tiers - 1, Math.floor((y - BASE) / SH.step))); return (radiusAt(BASE + i * SH.step) + .15) * .96 + .07; };
@@ -308,7 +310,7 @@ export function createScene(container, labelLayer) {
     garland = new THREE.Mesh(gGeo, new THREE.MeshStandardMaterial({ color: '#e9c46a', metalness: .9, roughness: .25, emissive: '#7a5410', emissiveIntensity: .4 }));
     garland.userData.full = gGeo.index.count; garland.userData.show = 0; gGeo.setDrawRange(0, 0); tree.add(garland);
     ornGroup = new THREE.Group(); tree.add(ornGroup);
-    star = buildTopper(look.topper); star.position.y = topY() + .45; tree.add(star);
+    star = buildTopper(look.topper); star.position.y = tipY() + .38; tree.add(star);
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTex(), color: '#ffcf70', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })); halo.scale.setScalar(1.7); star.add(halo); star.userData.halo = halo;
     world.add(tree);
     gsap.fromTo(tree.scale, { x: .001, y: .001, z: .001 }, { x: growScale(growN), y: growScale(growN), z: growScale(growN), duration: 1.5, ease: 'elastic.out(1,.6)' });
