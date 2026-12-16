@@ -718,6 +718,7 @@ function renderSheet() {
     m.oninput = () => { wz.message = m.value; cn(); LS.set('mn-draft-' + cur.id, m.value) }; $('#wFrom').oninput = e => wz.from = e.target.value;
     B.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { if (wz.kind === b.dataset.kind || mrec.state === 'recording' || mrec.state === 'processing') return; stopCapture(); setMedia(null); wz.kind = b.dataset.kind; SFX.tick(); renderSheet() });
     B.querySelectorAll('[data-m]').forEach(b => b.onclick = () => mediaAction(b.dataset.m));
+    B.querySelectorAll('[data-prov]').forEach(b => b.onclick = () => { wz.prov = b.dataset.prov; LS.set('mn-prov', wz.prov); SFX.tick(); renderSheet() });
     const lv = $('#mLive'); if (lv && mrec.stream) lv.srcObject = mrec.stream;
   }
   B.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
@@ -755,6 +756,9 @@ const KINDS = [['letter', 'Carta', 0], ['photo', 'Foto', 10], ['audio', 'Audio',
 const NOUN = { photo: 'foto', audio: 'audio', video: 'video' };
 const PRICE = k => KINDS.find(x => x[0] === k)?.[2] || 0;
 const mediaOK = () => API && cur && !cur.demo;
+const PROVS = [['mercadopago', 'Mercado Pago', 'Saldo, tarjeta o SPEI'], ['stripe', 'Tarjeta', 'Crédito o débito']];
+let payProv = ['mercadopago'];  // se actualiza con lo que tenga activo el servidor
+const loadProvs = () => mediaApi('config', {}).then(r => { if (Array.isArray(r?.providers) && r.providers.length) { const ch = r.providers.join() !== payProv.join(); payProv = r.providers; if (ch && sheetMode === 'gift' && step === 2 && wz?.kind !== 'letter') renderSheet() } }).catch(() => { });
 let mrec = { stream: null, ctl: null, state: 'idle' };
 function stopCapture() { try { mrec.ctl?.stop() } catch (e) { } M.closeStream(mrec.stream); mrec = { stream: null, ctl: null, state: 'idle' } }
 function setMedia(m) { if (wz.media?.url && wz.media.url !== m?.url) URL.revokeObjectURL(wz.media.url); wz.media = m }
@@ -774,7 +778,9 @@ function mediaPanel() {
     else if (m) h = `<div class="mp vid"><video src="${m.url}" controls playsinline></video></div><div class="mrow"><button class="btn line" data-m="rec">Grabar otro</button><button class="btn line" data-m="pick">Subir otro</button></div>`;
     else h = `<div class="mrow">${M.canRecord ? `<button class="mbig" data-m="rec">${ICON.video}Grabar</button>` : ''}<button class="mbig" data-m="pick">${ICON.up}Subir de la galería</button></div><p class="mnote">Hasta ${lim} segundos, de preferencia en vertical.</p>`;
   }
-  return h + `<p class="mnote pay">Pagas $${PRICE(k)} MXN con Mercado Pago. Solo quien recibe el regalo podrá verlo, a partir del 25 de diciembre. Se borra el 1 de febrero.</p>`;
+  const pv = PROVS.filter(([id]) => payProv.includes(id)), sel = pv.find(x => x[0] === wz.prov) ? wz.prov : pv[0]?.[0];
+  const choose = pv.length > 1 ? `<div class="lbl">Pagar con</div><div class="tiles pays">${pv.map(([id, l, d]) => `<button class="tile" ${pressed(sel === id)} data-prov="${id}">${l}<small>${d}</small></button>`).join('')}</div>` : '';
+  return h + choose + `<p class="mnote pay">Pagas $${PRICE(k)} MXN${pv.length === 1 ? ' con ' + pv[0][1] : ''}. Solo quien recibe el regalo podrá verlo, a partir del 25 de diciembre. Se borra el 1 de febrero.</p>`;
 }
 async function mediaAction(a) {
   const k = wz.kind; $('#shErr').textContent = '';
@@ -798,7 +804,7 @@ async function startRec() {
   let err = null; try { const m = await mrec.ctl.done; setMedia(m); SFX.pop() } catch (e) { err = e } stopCapture(); renderSheet();
   if (err) $('#shErr').textContent = M.mediaError(err);
 }
-const PAY_ERR = { pagos_no_configurados: 'Los pagos todavía no están activos. Por ahora deja una carta.', pago_no_disponible: 'Mercado Pago no respondió. Inténtalo en un momento.', archivo_pesado: 'El archivo es muy pesado. Graba algo más corto.', tipo_invalido: 'Ese tipo de archivo no se puede enviar.', falta_firma: 'Firma tu regalo para que sepa de quién es.' };
+const PAY_ERR = { pagos_no_configurados: 'Los pagos todavía no están activos. Por ahora deja una carta.', pago_no_disponible: 'El servicio de pago no respondió. Inténtalo en un momento.', archivo_pesado: 'El archivo es muy pesado. Graba algo más corto.', tipo_invalido: 'Ese tipo de archivo no se puede enviar.', falta_firma: 'Firma tu regalo para que sepa de quién es.' };
 const payErr = e => { const m = String(e?.message || e); const k = Object.keys(PAY_ERR).find(k => m.includes(k)); return k ? PAY_ERR[k] : /subida/.test(m) ? 'No se pudo subir el archivo. Revisa tu internet e inténtalo otra vez.' : errMsg(e) };
 async function wrapPaid() {
   const k = wz.kind, m = wz.media, btn = $('#shNext'), back = $('#shBack'), err = $('#shErr');
@@ -807,10 +813,11 @@ async function wrapPaid() {
   btn.disabled = back.disabled = true;
   try {
     busy('Preparando tu regalo…');
-    const o = await mediaApi('order', { ...g, tree: cur.id, kind: k, mime: m.mime, size: m.blob.size, site: location.origin });
+    const prov = payProv.includes(wz.prov) ? wz.prov : payProv[0];
+    const o = await mediaApi('order', { ...g, tree: cur.id, kind: k, mime: m.mime, size: m.blob.size, site: location.origin, provider: prov });
     await M.uploadSigned(o.upload, m.blob, m.mime, CFG.supabaseKey, p => busy(`Subiendo tu ${NOUN[k]}… ${Math.round(p * 100)}%`));
     LS.set('mn-pay', { order: o.order, tree: cur.id, gift: o.gift, kind: k, at: Date.now() }); LS.set('mn-draft-' + cur.id, '');
-    busy('Te llevamos a Mercado Pago para pagar…'); SFX.chord();
+    busy(prov === 'stripe' ? 'Te llevamos a pagar con tarjeta…' : 'Te llevamos a Mercado Pago para pagar…'); SFX.chord();
     setTimeout(() => { location.href = o.pay }, 450);
   } catch (e) { console.warn(e); busy(''); err.textContent = payErr(e); btn.disabled = back.disabled = false }
 }
@@ -820,28 +827,30 @@ function payReturn() {
   const saved = LS.get('mn-pay', null), mine = saved?.order === order ? saved : null;
   const pid = q.get('payment_id') || q.get('collection_id') || '', st = (q.get('status') || q.get('collection_status') || '').toLowerCase();
   history.replaceState(null, '', location.pathname + (mine ? '#t-' + mine.tree : location.hash));
-  return { order, pid: /^\d+$/.test(pid) ? pid : '', st };
+  const sid = q.get('sid') || '';
+  return { order, pid: /^\d+$/.test(pid) ? pid : '', sid: /^cs_[A-Za-z0-9_]+$/.test(sid) ? sid : '', st };
 }
 async function settlePay(p) {
-  const failed = /rejected|failure|cancel/.test(p.st), ask = async () => { try { return await mediaApi('status', { order: p.order, payment_id: p.pid || undefined }) } catch (e) { return null } };
+  const failed = /rejected|failure|cancel/.test(p.st), ask = async () => { try { return await mediaApi('status', { order: p.order, payment_id: p.pid || undefined, sid: p.sid || undefined }) } catch (e) { return null } };
   const done = async r => {
     LS.set('mn-pay', null); if (r.gift) { sent.add(String(r.gift)); LS.set('mn-sent', [...sent]) }
     if (cur?.id === r.tree) await refresh();
     burst('stars'); SFX.magic(); toast(`¡Pago confirmado! Tu regalo con ${NOUN[r.kind] || 'sorpresa'} ya está bajo el árbol`, 5500);
   };
-  toast('Confirmando tu pago con Mercado Pago…', 60000);
+  toast('Confirmando tu pago…', 60000);
   let r = null;
   for (let i = 0; i < 6; i++) { r = await ask(); if (r?.status === 'paid' || (failed && i >= 1)) break; await new Promise(z => setTimeout(z, 2000)) }
   if (r?.status === 'paid') return done(r);
   if (failed) return toast('El pago no se completó, así que tu regalo no se envió. Puedes intentarlo otra vez.', 6000);
-  toast('Mercado Pago sigue confirmando tu pago. Puedes cerrar esta página: tu regalo aparecerá solo.', 6000);
+  toast('Tu pago se sigue confirmando. Puedes cerrar esta página: tu regalo aparecerá solo.', 6000);
   // sigue revisando en silencio unos minutos más
   for (let i = 0; i < 18; i++) { await new Promise(z => setTimeout(z, 10000)); r = await ask(); if (r?.status === 'paid') return done(r) }
 }
 
 /* dejar regalo */
 function startWizard() {
-  wz = { shape: 'cube', finish: 'gloss', color: COLORS[hash(Date.now()) % COLORS.length], ribbon: '#d4af37', pattern: 'solid', surprise: 'confetti', message: LS.get('mn-draft-' + cur.id, ''), from: LS.get('mn-name', ''), kind: 'letter', media: null };
+  wz = { shape: 'cube', finish: 'gloss', color: COLORS[hash(Date.now()) % COLORS.length], ribbon: '#d4af37', pattern: 'solid', surprise: 'confetti', message: LS.get('mn-draft-' + cur.id, ''), from: LS.get('mn-name', ''), kind: 'letter', media: null, prov: LS.get('mn-prov', 'mercadopago') };
+  if (mediaOK()) loadProvs();
   step = 0; openSheet('gift'); S.showWorkbench(wz);
 }
 async function wizNext() {

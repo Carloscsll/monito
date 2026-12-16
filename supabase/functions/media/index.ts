@@ -1,7 +1,8 @@
 // Moñito · función "media" (Supabase Edge Function)
-// Crea pedidos de foto/audio/video, confirma pagos con Mercado Pago y da enlaces temporales al dueño.
-// Secretos necesarios (Edge Functions > Secrets): MP_ACCESS_TOKEN.  Opcional: SITE_URLS (separadas por coma).
-// Al desplegar: desactiva "Verify JWT" (la página usa la clave publishable y Mercado Pago no manda JWT).
+// Crea pedidos de foto/audio/video, confirma pagos (Mercado Pago o Stripe) y da enlaces temporales al dueño.
+// Secretos (Edge Functions > Secrets): MP_ACCESS_TOKEN y/o STRIPE_SECRET_KEY.  Opcional: SITE_URLS (separadas por coma).
+// Al desplegar: desactiva "Verify JWT" (la página usa la clave publishable y los avisos de pago no mandan JWT).
+// Los avisos (webhooks) nunca se creen tal cual: siempre se vuelve a preguntar el pago a Mercado Pago o a Stripe.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
@@ -9,6 +10,7 @@ let SERVICE = '';
 try { SERVICE = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}').default || '' } catch { /* */ }
 if (!SERVICE) SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 const MP = Deno.env.get('MP_ACCESS_TOKEN') || '';
+const STRIPE = Deno.env.get('STRIPE_SECRET_KEY') || '';
 const SITES = (Deno.env.get('SITE_URLS') || 'https://monito-dph.pages.dev').split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean);
 const db = createClient(SB_URL, SERVICE, { auth: { persistSession: false } });
 const BUCKET = 'media';
@@ -47,24 +49,44 @@ async function mpPayment(id: string) {
   return r.ok ? await r.json() : null;
 }
 
-// Revisa un pago en Mercado Pago (nunca confiamos en lo que diga el navegador) y, si está aprobado, libera el regalo.
-async function applyPayment(p: any) {
-  const order = String(p?.external_reference || '');
-  if (!UUID.test(order) || p.status !== 'approved' || p.currency_id !== 'MXN') return;
+// Marca pagado un pedido ya verificado con el proveedor y libera el regalo si el archivo está guardado.
+async function settle(order: string, payment: string, amount: number) {
   const { data: o, error: oErr } = await db.from('orders').select('status, gift_id, tree_id').eq('id', order).maybeSingle();
   if (oErr) { console.error('orders', oErr.message); return }
   if (!o || o.status !== 'pending') return;
-  const path = `${o.tree_id}/${o.gift_id}`;
-  const { error: missing } = await db.storage.from(BUCKET).createSignedUrl(path, 60);
-  const { error } = await db.rpc('_media_paid', { p_order: order, p_payment: String(p.id), p_amount: Number(p.transaction_amount), p_has_file: !missing });
+  const { error: missing } = await db.storage.from(BUCKET).createSignedUrl(`${o.tree_id}/${o.gift_id}`, 60);
+  const { error } = await db.rpc('_media_paid', { p_order: order, p_payment: payment, p_amount: amount, p_has_file: !missing });
   if (error) console.error(error.message);
 }
 
-async function orderStatus(order: string, paymentId?: string) {
-  let { data: o, error: oErr } = await db.from('orders').select('status, tree_id, gift_id, kind').eq('id', order).maybeSingle();
+// Pago de Mercado Pago tal como lo devuelve su API (nunca lo que diga el navegador).
+async function applyPayment(p: any) {
+  const order = String(p?.external_reference || '');
+  if (!UUID.test(order) || p.status !== 'approved' || p.currency_id !== 'MXN') return;
+  await settle(order, String(p.id), Number(p.transaction_amount));
+}
+
+// Sesión de Stripe Checkout tal como la devuelve su API.
+async function stripeSession(id: string) {
+  if (!STRIPE || !/^cs_[A-Za-z0-9_]+$/.test(id)) return null;
+  const r = await fetch(`https://api.stripe.com/v1/checkout/sessions/${id}`, { headers: { Authorization: `Bearer ${STRIPE}` } });
+  return r.ok ? await r.json() : null;
+}
+async function applyStripe(cs: any) {
+  const order = String(cs?.client_reference_id || '');
+  if (!UUID.test(order) || cs.payment_status !== 'paid' || String(cs.currency).toLowerCase() !== 'mxn') return;
+  await settle(order, String(cs.payment_intent || cs.id), Number(cs.amount_total) / 100);
+}
+
+async function orderStatus(order: string, paymentId?: string, sid?: string) {
+  let { data: o, error: oErr } = await db.from('orders').select('status, tree_id, gift_id, kind, provider, provider_ref').eq('id', order).maybeSingle();
   if (oErr) { console.error('orders', oErr.message); throw new Error('error_servidor') }
   if (!o) return { status: 'unknown' };
-  if (o.status === 'pending' && MP) {
+  if (o.status === 'pending' && o.provider === 'stripe') {
+    const cs = await stripeSession(sid || o.provider_ref || '');
+    if (cs && String(cs.client_reference_id) === order) await applyStripe(cs);
+    ({ data: o } = await db.from('orders').select('status, tree_id, gift_id, kind, provider, provider_ref').eq('id', order).maybeSingle());
+  } else if (o.status === 'pending' && MP) {
     if (paymentId && /^\d{1,20}$/.test(paymentId)) {
       const p = await mpPayment(paymentId);
       if (p && String(p.external_reference) === order) await applyPayment(p);
@@ -74,7 +96,7 @@ async function orderStatus(order: string, paymentId?: string) {
       const ok = list.find((p: any) => p.status === 'approved');
       if (ok) await applyPayment(ok);
     }
-    ({ data: o } = await db.from('orders').select('status, tree_id, gift_id, kind').eq('id', order).maybeSingle());
+    ({ data: o } = await db.from('orders').select('status, tree_id, gift_id, kind, provider, provider_ref').eq('id', order).maybeSingle());
   }
   return { status: o!.status, tree: o!.tree_id, gift: o!.gift_id, kind: o!.kind };
 }
@@ -93,14 +115,25 @@ Deno.serve(async req => {
     } catch (e) { console.error(e) }
     return json({ ok: true });
   }
+  if (url.searchParams.get('webhook') === 'stripe') {
+    try {
+      const ev = await req.json().catch(() => ({}));
+      const id = ev?.data?.object?.object === 'checkout.session' ? String(ev.data.object.id) : '';
+      if (id && /^checkout\.session\./.test(String(ev.type))) { const cs = await stripeSession(id); if (cs) await applyStripe(cs) }
+    } catch (e) { console.error(e) }
+    return json({ received: true });
+  }
 
   if (req.method !== 'POST') return json({ error: 'metodo' }, 405);
   let b: any;
   try { b = await req.json() } catch { return json({ error: 'json' }, 400) }
 
   try {
+    if (b.action === 'config') return json({ providers: [MP && 'mercadopago', STRIPE && 'stripe'].filter(Boolean) });
+
     if (b.action === 'order') {
-      if (!MP) return json({ error: 'pagos_no_configurados' }, 503);
+      const provider = b.provider === 'stripe' ? 'stripe' : 'mercadopago';
+      if (!(provider === 'stripe' ? STRIPE : MP)) return json({ error: 'pagos_no_configurados' }, 503);
       const kind = String(b.kind), mime = String(b.mime || '').split(';')[0].trim().toLowerCase(), size = Number(b.size);
       if (!PRICE[kind] || !MIME[kind].test(mime)) return json({ error: 'tipo_invalido' }, 400);
       if (!(size > 0 && size <= MAX)) return json({ error: 'archivo_pesado' }, 400);
@@ -112,7 +145,7 @@ Deno.serve(async req => {
       const { data: o, error } = await db.rpc('_media_order', {
         p_tree: String(b.tree || ''), p_from: from, p_message: message, p_shape: b.shape, p_finish: b.finish,
         p_color: b.color, p_ribbon: b.ribbon, p_pattern: b.pattern, p_surprise: b.surprise,
-        p_kind: kind, p_mime: mime, p_amount: PRICE[kind], p_provider: 'mercadopago',
+        p_kind: kind, p_mime: mime, p_amount: PRICE[kind], p_provider: provider,
       });
       if (error) return fail(error);
 
@@ -120,6 +153,30 @@ Deno.serve(async req => {
       if (upErr) return fail(upErr);
 
       const back = `${site}/?pago=${o.order_id}`;
+      const done = (pay: string) => json({ order: o.order_id, gift: o.gift_id, price: PRICE[kind], upload: up.signedUrl, pay });
+
+      if (provider === 'stripe') {
+        const f = new URLSearchParams({
+          mode: 'payment', client_reference_id: o.order_id, locale: 'es-419',
+          success_url: `${back}&sid={CHECKOUT_SESSION_ID}`, cancel_url: `${back}&status=cancel`,
+          'line_items[0][quantity]': '1', 'line_items[0][price_data][currency]': 'mxn',
+          'line_items[0][price_data][unit_amount]': String(PRICE[kind] * 100),
+          'line_items[0][price_data][product_data][name]': TITLE[kind],
+          'line_items[0][price_data][product_data][description]': 'Regalo digital que se abre el 25 de diciembre',
+          'payment_method_types[0]': 'card', 'metadata[order]': o.order_id,
+          'payment_intent_data[metadata][order]': o.order_id,
+          expires_at: String(Math.floor(Date.now() / 1000) + 3600),
+        });
+        const sr = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+          method: 'POST', body: f,
+          headers: { Authorization: `Bearer ${STRIPE}`, 'Content-Type': 'application/x-www-form-urlencoded', 'Idempotency-Key': o.order_id },
+        });
+        const cs = await sr.json().catch(() => null);
+        if (!sr.ok || !cs?.url) { console.error('Stripe', sr.status, JSON.stringify(cs?.error || cs)); return json({ error: 'pago_no_disponible' }, 502) }
+        await db.rpc('_media_ref', { p_order: o.order_id, p_ref: cs.id });
+        return done(cs.url);
+      }
+
       const pr = await fetch('https://api.mercadopago.com/checkout/preferences', {
         method: 'POST',
         headers: { Authorization: `Bearer ${MP}`, 'Content-Type': 'application/json', 'X-Idempotency-Key': o.order_id },
@@ -138,13 +195,13 @@ Deno.serve(async req => {
       const pref = await pr.json().catch(() => null);
       if (!pr.ok || !pref?.init_point) { console.error('MP', pr.status, JSON.stringify(pref)); return json({ error: 'pago_no_disponible' }, 502) }
 
-      return json({ order: o.order_id, gift: o.gift_id, price: PRICE[kind], upload: up.signedUrl, pay: pref.init_point });
+      return done(pref.init_point);
     }
 
     if (b.action === 'status') {
       const order = String(b.order || '');
       if (!UUID.test(order)) return json({ error: 'pedido_invalido' }, 400);
-      return json(await orderStatus(order, b.payment_id ? String(b.payment_id) : undefined));
+      return json(await orderStatus(order, b.payment_id ? String(b.payment_id) : undefined, b.sid ? String(b.sid) : undefined));
     }
 
     if (b.action === 'view') {

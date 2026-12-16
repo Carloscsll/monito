@@ -361,3 +361,15 @@ grant execute on function public._media_order(text,text,text,text,text,text,text
   public._media_paid(uuid,text,numeric,boolean), public._media_access(text,text,uuid),
   public._media_expire(), public._media_purge() to service_role;
 grant execute on function public._is_owner(text,text), public._hash_key(text), public._is_open(public.trees) to service_role;
+
+-- ============================================================
+-- v6: Stripe como segunda forma de pago
+-- ============================================================
+alter table public.orders add column if not exists provider_ref text;  -- id de la sesión de Stripe (cs_...)
+
+create or replace function public._media_ref(p_order uuid, p_ref text)
+returns void language sql volatile security definer set search_path = public, pg_catalog as $$
+  update orders set provider_ref = p_ref where id = p_order and status = 'pending';
+$$;
+revoke all on function public._media_ref(uuid,text) from public, anon, authenticated;
+grant execute on function public._media_ref(uuid,text) to service_role;

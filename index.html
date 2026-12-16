@@ -251,7 +251,8 @@ body.wrapped .hud,body.wrapped .top{visibility:hidden}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition-duration:.01ms!important}}
 
 /* foto, audio o video */
-.kinds .tile small{font:600 12.5px var(--sans);opacity:.75}
+.kinds .tile small,.pays .tile small{font:600 12.5px var(--sans);opacity:.75}
+.tiles.pays{grid-template-columns:1fr 1fr}.pays .tile{min-height:58px;font-weight:650}
 .kinds .tile[aria-pressed=true] small{opacity:.9}
 .mbig{width:100%;min-height:68px;margin-top:10px;border-radius:16px;border:1.5px dashed #18211e40;background:#fff;color:var(--ink);font:600 15px var(--sans);display:flex;gap:10px;align-items:center;justify-content:center;padding:10px 14px}
 .mbig svg{width:24px;height:24px;flex:none}
@@ -356,6 +357,6 @@ textarea.field.short{min-height:96px}
 <div class="toast" id="toast" role="status"></div>
 
 <script src="config.js?v=2"></script>
-<script type="module" src="js/app.js?v=18"></script>
+<script type="module" src="js/app.js?v=19"></script>
 </body>
 </html>
