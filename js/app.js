@@ -414,14 +414,20 @@ async function makeImage() {
   const url = URL.createObjectURL(blob), file = new File([blob], `monito-${t.id.toLowerCase()}.jpg`, { type: 'image/jpeg' });
   const im = document.createElement('img'); im.src = url; im.alt = 'Imagen de tu árbol con tu código'; im.style.cssText = 'width:100%;height:100%;object-fit:cover;display:block'; pv.append(im);
   $('#recT').textContent = 'Tu imagen está lista'; $('#recActs').hidden = false; $('#recImg').hidden = true;
-  const save = $('#recSave'); save.href = url; save.download = file.name; save.textContent = 'Descargar';
+  const save = $('#recSave'); save.href = url; save.download = file.name;
+  // en iPhone: el menú de compartir con solo la imagen trae "Guardar imagen", que la manda directo a Fotos
+  const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const toPhotos = ios && navigator.canShare && navigator.canShare({ files: [file] });
+  save.textContent = toPhotos ? 'Guardar en Fotos' : 'Guardar imagen';
+  save.onclick = toPhotos ? async e => { e.preventDefault(); try { await navigator.share({ files: [file] }) } catch (er) { } } : null;
+  $('#recT').textContent = toPhotos ? 'Toca Guardar en Fotos y elige "Guardar imagen"' : 'Tu imagen está lista';
   const share = $('#recShare'); share.textContent = 'Compartir'; share.hidden = !(navigator.canShare && navigator.canShare({ files: [file] }));
   share.onclick = async () => { try { await navigator.share({ files: [file], title: t.name, text: shareMsg() + '\n' + friendLink(t) }) } catch (e) { } };
   $('#recClose').onclick = () => { R.classList.remove('on'); $('#recBar').parentElement.hidden = false; URL.revokeObjectURL(url) };
   gsap.from(im, { scale: .92, autoAlpha: 0, duration: .5, ease: 'back.out(1.6)' }); SFX.chord();
 }
 async function makeVideo() {
-  $('#recSave').textContent = 'Descargar video'; $('#recShare').textContent = 'Compartir video';
+  $('#recSave').textContent = 'Descargar video'; $('#recSave').onclick = null; $('#recShare').textContent = 'Compartir video';
   if (S.recording()) return;
   const t = cur, n = curGifts.length, names = canRead() ? [...new Set(curGifts.map(g => g.from).filter(Boolean))] : [];
   const R = $('#rec'), pv = $('#recPv'); pv.innerHTML = ''; $('#recActs').hidden = true; $('#recT').textContent = 'Grabando tu historia…'; $('#recBar').style.width = '0'; R.classList.add('on');
