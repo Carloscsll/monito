@@ -201,6 +201,8 @@ export function createScene(container, labelLayer) {
   scene.add(moon);
   const warm = new THREE.PointLight('#ffb866', 14, 10, 1.8); warm.position.set(0, 2.2, 0); scene.add(warm);
   const fill = new THREE.PointLight('#ffd9a8', 8, 9, 1.8); fill.position.set(2, 1.2, 4); scene.add(fill);
+  // luz de escenario: ilumina el regalo que se está abriendo
+  const stage = new THREE.SpotLight('#fff4e2', 0, 14, .8, .8, 1.2); scene.add(stage, stage.target);
 
   // island
   const world = new THREE.Group(); scene.add(world);
@@ -603,8 +605,13 @@ export function createScene(container, labelLayer) {
     g.userData.focusLocked = true; setOpenedLook(g, false); if (g.userData.tag) g.userData.tag.visible = false;
     const wp = g.getWorldPosition(new THREE.Vector3());
     const dir = new THREE.Vector3(wp.x, 0, wp.z).normalize(); if (dir.lengthSq() < .01) dir.set(0, 0, 1);
-    const target = wp.clone().add(new THREE.Vector3(0, g.userData.h * .55, 0));
-    const pos = wp.clone().add(dir.multiplyScalar(2.5 + g.userData.h)).add(new THREE.Vector3(0, 1.05 + g.userData.h * .4, 0));
+    // en celular (vertical) más cerca y mirando un poco más arriba, para que el regalo quede grande y al centro
+    const tall = camera.aspect < .9, h = g.userData.h;
+    const target = wp.clone().add(new THREE.Vector3(0, h * (tall ? 1.15 : .55), 0));
+    const pos = wp.clone().add(dir.clone().multiplyScalar(2.5 + h)).add(new THREE.Vector3(0, (tall ? 1.7 : 1.05) + h * .4, 0));
+    stage.position.copy(wp).add(dir.clone().multiplyScalar(1.6)).add(new THREE.Vector3(0, 3.2, 0)); stage.target.position.copy(wp);
+    gsap.to(stage, { intensity: 9, duration: 1.4, ease: 'power2.out' });
+    gsap.to(renderer, { toneMappingExposure: 1.06, duration: 1.4 });
     await flyTo(pos, target, 1.3);
     setBlur(true, pos.distanceTo(target));
     g.userData.idle = true;
@@ -651,6 +658,7 @@ export function createScene(container, labelLayer) {
   }
   async function unfocus(next) {
     setBlur(false);
+    gsap.to(stage, { intensity: 0, duration: .8 }); gsap.to(renderer, { toneMappingExposure: .95, duration: .8 });
     for (const g of gifts.values()) {
       const u = g.userData; if (!u.focusLocked) continue;
       u.focusLocked = false; u.idle = false; u.lidG.visible = true; u.lidG.scale.setScalar(1); u.bow.position.set(0, u.lidH / 2, 0); u.bow.rotation.set(0, 0, 0); u.bow.scale.setScalar(Math.min(u.w, u.d) * .95); u.ribs.scale.set(1, 1, 1); u.ribs.position.y = 0;

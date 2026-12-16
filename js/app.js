@@ -232,7 +232,7 @@ const ownerLink = t => base() + '#o-' + t.id + '-' + keys[t.id];
 /* ---------- escena ---------- */
 let S = null;
 try {
-  const mod = await import('./scene.js?v=12');
+  const mod = await import('./scene.js?v=13');
   S = mod.createScene($('#stage'), $('#labels'));
 } catch (e) {
   console.error(e);
@@ -578,13 +578,14 @@ let og = null, taps = 0, busy = false, typer = null, delArm = false;
 async function openGift(g) {
   if (!g) return; og = g; taps = 0; busy = true; delArm = false;
   document.body.classList.add('focus'); applyInset();
-  $('#fWho').textContent = 'De parte de ' + (g.from || 'alguien'); $('#fTip').textContent = 'Toca para sacudirlo';
+  $('#fWho').textContent = 'De parte de ' + (g.from || 'alguien'); $('#fTip').textContent = 'Toca el regalo 3 veces'; $('#fTipBox').hidden = false; tapDots();
   SFX.jingle(); await S.focusGift(g.id); busy = false;
 }
+const tapDots = () => document.querySelectorAll('.focusui .taps i').forEach((d, i) => d.classList.toggle('on', i < taps));
 async function tapGift() {
   if (busy || !og || $('#letter').classList.contains('on')) return;
   taps++; S.jolt(og.id, taps); SFX.shake(); if (navigator.vibrate) try { navigator.vibrate(25 + taps * 10) } catch (e) { }
-  $('#fTip').textContent = taps === 1 ? 'Otra vez…' : taps === 2 ? '¡Una más y se abre!' : '';
+  $('#fTip').textContent = taps === 1 ? '¡Otra vez!' : taps === 2 ? '¡Una más y se abre!' : ''; tapDots(); if (taps >= 3) $('#fTipBox').hidden = true;
   if (taps < 3) return;
   busy = true; setTimeout(SFX.rip, 200);
   await S.unwrap(og.id); SFX.magic();
