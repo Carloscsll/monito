@@ -10,6 +10,7 @@ const LS = { get(k, d) { try { const v = localStorage.getItem(k); return v ? JSO
 const rid = n => { const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < n; i++) s += a[Math.floor(Math.random() * a.length)]; return s };
 const hash = s => { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) } return h >>> 0 };
 const toast = (t, ms = 2800) => { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), ms) };
+$('#toast').addEventListener('click', e => e.currentTarget.classList.remove('on'));
 const parseDate = s => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, (m || 1) - 1, d || 1) };
 const fmtDate = s => parseDate(s).toLocaleDateString('es', { day: 'numeric', month: 'long' });
 const localISO = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -822,17 +823,20 @@ function payReturn() {
   return { order, pid: /^\d+$/.test(pid) ? pid : '', st };
 }
 async function settlePay(p) {
-  const failed = /rejected|failure|cancel|null/.test(p.st); let r = null;
-  for (let i = 0; i < 8; i++) {
-    try { r = await mediaApi('status', { order: p.order, payment_id: p.pid || undefined }) } catch (e) { }
-    if (r?.status === 'paid' || (failed && i >= 1)) break; await new Promise(z => setTimeout(z, 2500));
-  }
-  if (r?.status === 'paid') {
+  const failed = /rejected|failure|cancel/.test(p.st), ask = async () => { try { return await mediaApi('status', { order: p.order, payment_id: p.pid || undefined }) } catch (e) { return null } };
+  const done = async r => {
     LS.set('mn-pay', null); if (r.gift) { sent.add(String(r.gift)); LS.set('mn-sent', [...sent]) }
     if (cur?.id === r.tree) await refresh();
-    burst('stars'); SFX.magic(); toast(`¡Pago confirmado! Tu regalo con ${NOUN[r.kind] || 'sorpresa'} ya está bajo el árbol`, 5500); return;
-  }
-  toast(failed ? 'El pago no se completó, así que tu regalo no se envió. Puedes intentarlo otra vez.' : 'Tu pago está en proceso. Cuando Mercado Pago lo confirme, tu regalo aparecerá bajo el árbol.', 7000);
+    burst('stars'); SFX.magic(); toast(`¡Pago confirmado! Tu regalo con ${NOUN[r.kind] || 'sorpresa'} ya está bajo el árbol`, 5500);
+  };
+  toast('Confirmando tu pago con Mercado Pago…', 60000);
+  let r = null;
+  for (let i = 0; i < 6; i++) { r = await ask(); if (r?.status === 'paid' || (failed && i >= 1)) break; await new Promise(z => setTimeout(z, 2000)) }
+  if (r?.status === 'paid') return done(r);
+  if (failed) return toast('El pago no se completó, así que tu regalo no se envió. Puedes intentarlo otra vez.', 6000);
+  toast('Mercado Pago sigue confirmando tu pago. Puedes cerrar esta página: tu regalo aparecerá solo.', 6000);
+  // sigue revisando en silencio unos minutos más
+  for (let i = 0; i < 18; i++) { await new Promise(z => setTimeout(z, 10000)); r = await ask(); if (r?.status === 'paid') return done(r) }
 }
 
 /* dejar regalo */

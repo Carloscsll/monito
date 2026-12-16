@@ -51,7 +51,8 @@ async function mpPayment(id: string) {
 async function applyPayment(p: any) {
   const order = String(p?.external_reference || '');
   if (!UUID.test(order) || p.status !== 'approved' || p.currency_id !== 'MXN') return;
-  const { data: o } = await db.from('orders').select('status, gift_id, tree_id').eq('id', order).maybeSingle();
+  const { data: o, error: oErr } = await db.from('orders').select('status, gift_id, tree_id').eq('id', order).maybeSingle();
+  if (oErr) { console.error('orders', oErr.message); return }
   if (!o || o.status !== 'pending') return;
   const path = `${o.tree_id}/${o.gift_id}`;
   const { error: missing } = await db.storage.from(BUCKET).createSignedUrl(path, 60);
@@ -60,7 +61,8 @@ async function applyPayment(p: any) {
 }
 
 async function orderStatus(order: string, paymentId?: string) {
-  let { data: o } = await db.from('orders').select('status, tree_id, gift_id, kind').eq('id', order).maybeSingle();
+  let { data: o, error: oErr } = await db.from('orders').select('status, tree_id, gift_id, kind').eq('id', order).maybeSingle();
+  if (oErr) { console.error('orders', oErr.message); throw new Error('error_servidor') }
   if (!o) return { status: 'unknown' };
   if (o.status === 'pending' && MP) {
     if (paymentId && /^\d{1,20}$/.test(paymentId)) {

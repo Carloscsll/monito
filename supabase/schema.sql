@@ -242,6 +242,8 @@ create index if not exists orders_status_idx on public.orders(status, created_at
 create index if not exists orders_gift_idx on public.orders(gift_id);
 alter table public.orders enable row level security;
 revoke all on public.orders from anon, authenticated;
+-- la función de servidor (service_role) lee el estado del pedido directamente
+grant select on public.orders to service_role;
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('media', 'media', false, 4194304, array['image/jpeg','image/webp','image/png','audio/*','video/*'])
