@@ -249,7 +249,7 @@ const ownerLink = t => base() + '#o-' + t.id + '-' + keys[t.id];
 /* ---------- escena ---------- */
 let S = null;
 try {
-  const mod = await import('./scene.js?v=15');
+  const mod = await import('./scene.js?v=16');
   S = mod.createScene($('#stage'), $('#labels'));
 } catch (e) {
   console.error(e);
@@ -367,7 +367,40 @@ function mascotGreet(t, own, n, open) {
 }
 
 /* video para historias */
+async function makeImage() {
+  if (S.recording()) return;
+  const t = cur, n = curGifts.length, host = location.host || 'monito';
+  const R = $('#rec'), pv = $('#recPv'); pv.innerHTML = ''; $('#recActs').hidden = true; $('#recT').textContent = 'Preparando tu imagen…'; $('#recBar').parentElement.hidden = true; R.classList.add('on');
+  await document.fonts?.load('italic 400 80px Newsreader'); await document.fonts?.load('700 60px "Bricolage Grotesque"'); await document.fonts?.load('600 40px Fraunces');
+  const text = (c, str, x, y, font, color) => { c.font = font; c.fillStyle = color; c.textAlign = 'center'; c.shadowColor = '#000a'; c.shadowBlur = 30; c.fillText(str, x, y); c.shadowBlur = 0 };
+  let blob;
+  try {
+    blob = await S.snapshot({ overlay: (c, w, h) => {
+      let g = c.createLinearGradient(0, 0, 0, h * .3); g.addColorStop(0, '#000b'); g.addColorStop(1, '#0000'); c.fillStyle = g; c.fillRect(0, 0, w, h * .3);
+      g = c.createLinearGradient(0, h * .6, 0, h * .74); g.addColorStop(0, '#050b0e00'); g.addColorStop(1, '#050b0ef0'); c.fillStyle = g; c.fillRect(0, h * .6, w, h * .4);
+      text(c, 'Moñito', w / 2, 110, '600 54px Fraunces', '#f6f0e4');
+      let fs = 104; c.font = `italic 400 ${fs}px Newsreader`; while (c.measureText(t.name).width > w - 120 && fs > 56) { fs -= 4; c.font = `italic 400 ${fs}px Newsreader` }
+      text(c, t.name, w / 2, 250, `italic 400 ${fs}px Newsreader`, '#f6f0e4');
+      text(c, n ? (n === 1 ? 'ya tiene 1 regalo · se abre el 25 de diciembre' : `ya tiene ${n} regalos · se abre el 25 de diciembre`) : 'se abre el 25 de diciembre', w / 2, 320, '500 38px "Bricolage Grotesque"', '#e9b949');
+      text(c, '¿Me dejas un regalo?', w / 2, h - 500, '700 84px "Bricolage Grotesque"', '#f6f0e4');
+      text(c, 'Cada regalo decora mi árbol', w / 2, h - 428, 'italic 400 50px Newsreader', '#e9b949');
+      text(c, 'Entra a ' + host, w / 2, h - 360, '500 42px "Bricolage Grotesque"', '#c9d6d0');
+      text(c, 'y escribe mi código', w / 2, h - 305, '500 42px "Bricolage Grotesque"', '#c9d6d0');
+      c.fillStyle = '#f6f0e4'; c.beginPath(); c.roundRect(w / 2 - 340, h - 255, 680, 160, 80); c.fill();
+      text(c, t.id.split('').join(' '), w / 2, h - 142, '700 100px "Bricolage Grotesque"', '#18211e');
+    } });
+  } catch (e) { R.classList.remove('on'); $('#recBar').parentElement.hidden = false; toast('No se pudo crear la imagen.', 4000); return }
+  const url = URL.createObjectURL(blob), file = new File([blob], `monito-${t.id.toLowerCase()}.jpg`, { type: 'image/jpeg' });
+  const im = document.createElement('img'); im.src = url; im.alt = 'Imagen de tu árbol con tu código'; im.style.cssText = 'width:100%;height:100%;object-fit:cover;display:block'; pv.append(im);
+  $('#recT').textContent = 'Tu imagen está lista'; $('#recActs').hidden = false; $('#recImg').hidden = true;
+  const save = $('#recSave'); save.href = url; save.download = file.name; save.textContent = 'Descargar';
+  const share = $('#recShare'); share.textContent = 'Compartir'; share.hidden = !(navigator.canShare && navigator.canShare({ files: [file] }));
+  share.onclick = async () => { try { await navigator.share({ files: [file], title: t.name, text: 'Déjame un regalo bajo mi árbol: ' + friendLink(t) }) } catch (e) { } };
+  $('#recClose').onclick = () => { R.classList.remove('on'); $('#recBar').parentElement.hidden = false; URL.revokeObjectURL(url) };
+  gsap.from(im, { scale: .92, autoAlpha: 0, duration: .5, ease: 'back.out(1.6)' }); SFX.chord();
+}
 async function makeVideo() {
+  $('#recSave').textContent = 'Descargar video'; $('#recShare').textContent = 'Compartir video';
   if (S.recording()) return;
   const t = cur, n = curGifts.length, names = canRead() ? [...new Set(curGifts.map(g => g.from).filter(Boolean))] : [];
   const R = $('#rec'), pv = $('#recPv'); pv.innerHTML = ''; $('#recActs').hidden = true; $('#recT').textContent = 'Grabando tu historia…'; $('#recBar').style.width = '0'; R.classList.add('on');
@@ -440,7 +473,7 @@ function renderTree() {
   hud.innerHTML = html; hud.classList.add('tree'); hud.classList.toggle('min', hudMin);
   const on = (s, f) => { const el = $(s); if (el) el.onclick = f };
   on('#hudTog', () => setHudMin(!hudMin));
-  on('#leave', startWizard); on('#lookEdit', openLook); on('#mkVideo', makeVideo); on('#mkStory', makeVideo); on('#wrOpen', openWrapped);
+  on('#leave', startWizard); on('#lookEdit', openLook); on('#mkVideo', makeVideo); on('#mkStory', makeImage); on('#wrOpen', openWrapped);
   if (firstView) mascotGreet(t, own, n, open);
   on('#openNext', () => openGift(curGifts.find(x => !x.opened) || curGifts[0]));
   on('#mkOwn', () => { location.hash = ''; setTimeout(openCreate, 80) });

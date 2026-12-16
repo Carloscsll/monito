@@ -774,6 +774,25 @@ export function createScene(container, labelLayer) {
     });
   }
 
+  // una sola imagen vertical (para historias), más ligera que el video
+  function snapshot({ w = 1080, h = 1920, overlay }) {
+    if (rec) return Promise.reject(new Error('ocupado'));
+    const out = document.createElement('canvas'); out.width = w; out.height = h; const ctx = out.getContext('2d');
+    const prev = { pr: renderer.getPixelRatio(), pos: camera.position.clone(), tgt: controls.target.clone(), auto: controls.autoRotate, en: controls.enabled };
+    controls.enabled = false; controls.autoRotate = false; bokeh.enabled = false;
+    renderer.setPixelRatio(1); renderer.setSize(w, h, false); composer.setPixelRatio(1); composer.setSize(w, h);
+    camera.clearViewOffset(); camera.aspect = w / h; camera.fov = 50; camera.zoom = 1; camera.updateProjectionMatrix(); lens.uniforms.aspect.value = w / h;
+    labelLayer.style.visibility = 'hidden';
+    return new Promise(resolve => {
+      rec = { still: true, n: 0, ctx, w, h, overlay, end: () => {
+        rec = null; labelLayer.style.visibility = '';
+        renderer.setPixelRatio(prev.pr); composer.setPixelRatio(prev.pr); resize();
+        camera.position.copy(prev.pos); controls.target.copy(prev.tgt); controls.enabled = prev.en; controls.autoRotate = prev.auto;
+        out.toBlob(b => resolve(b), 'image/jpeg', .9);
+      } };
+    });
+  }
+
   const clock = new THREE.Clock(); let running = true;
   document.addEventListener('visibilitychange', () => { running = !document.hidden; if (running) clock.getDelta(); });
   function loop() {
@@ -800,6 +819,12 @@ export function createScene(container, labelLayer) {
     papel.forEach((f, i) => { f.rotation.x = Math.sin(t * 1.8 + i * .7) * .28 + Math.sin(t * 3.1 + i) * .06; });
     auroraMat.uniforms.time.value = t; glitter.value = t; lens.uniforms.time.value = t; grainPass.uniforms.time.value = t;
     if (!focusMode && !bench && !rec) { par.x = lerp(par.x, parT.x, .04); par.y = lerp(par.y, parT.y, .04); world.rotation.y = par.x * .12; world.rotation.x = par.y * .035; }
+    if (rec && rec.still) {
+      camera.position.set(Math.sin(.45) * 12.6, 4.2, Math.cos(.45) * 12.6); camera.lookAt(0, 1.7, 0); camera.updateProjectionMatrix();
+      composer.render();
+      if (++rec.n >= 4) { rec.ctx.drawImage(renderer.domElement, 0, 0, rec.w, rec.h); rec.overlay?.(rec.ctx, rec.w, rec.h); rec.end() }
+      return;
+    }
     if (rec) {
       const e = (performance.now() - rec.t0) / 1000, p = Math.min(1, e / rec.sec), q = ease.io(p);
       const ang = -1.2 + q * 2.4, rad = lerp(17, 10.8, ease.out(Math.min(1, p * 1.6))), cy = lerp(10, 4.4, ease.out(Math.min(1, p * 1.4)));
@@ -825,7 +850,7 @@ export function createScene(container, labelLayer) {
     setTree: (s, lk) => { const nl = { ...look, ...(lk || {}) }; if (s !== mood || JSON.stringify(nl) !== JSON.stringify(look)) buildTree(s, nl); },
     getLook: () => ({ ...look }),
     setGifts, onPick: cb => { clickCb = cb; },
-    focusGift, jolt, unwrap, unfocus, home, intro,
+    focusGift, jolt, unwrap, unfocus, home, intro, snapshot,
     // vista para explorar: la cámara se acerca al árbol y el usuario lo gira con el dedo
     explore: on => {
       if (!on) return home(1.1);
