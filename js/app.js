@@ -243,13 +243,16 @@ const store = {
 const demoOpened = new Set();
 const isOwner = t => t && (t.demo || !!keys[t.id]);
 const base = () => location.origin + location.pathname;
-const friendLink = t => base() + '#t-' + t.id;
+// enlace corto para amigos: monito-dph.pages.dev/CODIGO (en pruebas locales usa el sitio real)
+const SITE = /^(localhost|127\.|\[::1\])/.test(location.host) ? 'https://monito-dph.pages.dev' : location.origin;
+const friendLink = t => SITE + '/' + t.id;
+const prettyLink = t => friendLink(t).replace(/^https?:\/\//, '');
 const ownerLink = t => base() + '#o-' + t.id + '-' + keys[t.id];
 
 /* ---------- escena ---------- */
 let S = null;
 try {
-  const mod = await import('./scene.js?v=16');
+  const mod = await import('./scene.js?v=22');
   S = mod.createScene($('#stage'), $('#labels'));
 } catch (e) {
   console.error(e);
@@ -274,6 +277,8 @@ addEventListener('resize', () => applyInset());
 
 /* ---------- rutas ---------- */
 async function route() {
+  const short = location.pathname.match(/^\/([A-Za-z0-9]{6})\/?$/);
+  if (short) history.replaceState(null, '', '/' + location.search + '#t-' + short[1].toUpperCase());
   // si había un regalo abierto (p. ej. con "atrás" del navegador), cerrarlo sin animación
   if (document.body.classList.contains('focus')) {
     typer?.kill(); typer = null; og = null; $('#lMedia').querySelectorAll('video,audio').forEach(x => x.pause());
@@ -369,25 +374,40 @@ function mascotGreet(t, own, n, open) {
 /* video para historias */
 async function makeImage() {
   if (S.recording()) return;
-  const t = cur, n = curGifts.length, host = location.host || 'monito';
+  const t = cur, n = curGifts.length, host = SITE.replace(/^https?:\/\//, '');
   const R = $('#rec'), pv = $('#recPv'); pv.innerHTML = ''; $('#recActs').hidden = true; $('#recT').textContent = 'Preparando tu imagen…'; $('#recBar').parentElement.hidden = true; R.classList.add('on');
-  await document.fonts?.load('italic 400 80px Newsreader'); await document.fonts?.load('700 60px "Bricolage Grotesque"'); await document.fonts?.load('600 40px Fraunces');
-  const text = (c, str, x, y, font, color) => { c.font = font; c.fillStyle = color; c.textAlign = 'center'; c.shadowColor = '#000a'; c.shadowBlur = 30; c.fillText(str, x, y); c.shadowBlur = 0 };
+  await document.fonts?.load('italic 400 80px Newsreader'); await document.fonts?.load('700 60px "Bricolage Grotesque"'); await document.fonts?.load('600 52px Fraunces'); await document.fonts?.load('600 40px "Bricolage Grotesque"');
+  const text = (c, str, x, y, font, color, al = 'left') => { c.font = font; c.fillStyle = color; c.textAlign = al; c.fillText(str, x, y) };
+  const CREAM = '#f6f0e4', GOLD = '#e9b949', SOFT = '#b9c7c0';
+  const now = new Date(), d = Math.ceil((new Date(now.getFullYear(), 11, 25) - now) / 864e5);
   let blob;
   try {
     blob = await S.snapshot({ overlay: (c, w, h) => {
-      let g = c.createLinearGradient(0, 0, 0, h * .3); g.addColorStop(0, '#000b'); g.addColorStop(1, '#0000'); c.fillStyle = g; c.fillRect(0, 0, w, h * .3);
-      g = c.createLinearGradient(0, h * .6, 0, h * .74); g.addColorStop(0, '#050b0e00'); g.addColorStop(1, '#050b0ef0'); c.fillStyle = g; c.fillRect(0, h * .6, w, h * .4);
-      text(c, 'Moñito', w / 2, 110, '600 54px Fraunces', '#f6f0e4');
-      let fs = 104; c.font = `italic 400 ${fs}px Newsreader`; while (c.measureText(t.name).width > w - 120 && fs > 56) { fs -= 4; c.font = `italic 400 ${fs}px Newsreader` }
-      text(c, t.name, w / 2, 250, `italic 400 ${fs}px Newsreader`, '#f6f0e4');
-      text(c, n ? (n === 1 ? 'ya tiene 1 regalo · se abre el 25 de diciembre' : `ya tiene ${n} regalos · se abre el 25 de diciembre`) : 'se abre el 25 de diciembre', w / 2, 320, '500 38px "Bricolage Grotesque"', '#e9b949');
-      text(c, '¿Me dejas un regalo?', w / 2, h - 500, '700 84px "Bricolage Grotesque"', '#f6f0e4');
-      text(c, 'Cada regalo decora mi árbol', w / 2, h - 428, 'italic 400 50px Newsreader', '#e9b949');
-      text(c, 'Entra a ' + host, w / 2, h - 360, '500 42px "Bricolage Grotesque"', '#c9d6d0');
-      text(c, 'y escribe mi código', w / 2, h - 305, '500 42px "Bricolage Grotesque"', '#c9d6d0');
-      c.fillStyle = '#f6f0e4'; c.beginPath(); c.roundRect(w / 2 - 340, h - 255, 680, 160, 80); c.fill();
-      text(c, t.id.split('').join(' '), w / 2, h - 142, '700 100px "Bricolage Grotesque"', '#18211e');
+      // papel picado: un hilo con banderitas
+      const cols = ['#e2557a', '#e9b949', '#3fb6a8', '#8a6ad8', '#f08a3c', '#5cc08a'], N = 11;
+      c.strokeStyle = '#ffffff55'; c.lineWidth = 2; c.beginPath(); c.moveTo(-20, 90); c.quadraticCurveTo(w / 2, 170, w + 20, 90); c.stroke();
+      for (let k = 0; k < N; k++) { const u = (k + .5) / N, x = u * w, y = 90 + 4 * u * (1 - u) * 40; c.fillStyle = cols[k % cols.length]; c.globalAlpha = .9; c.beginPath(); c.moveTo(x - 30, y); c.lineTo(x + 30, y); c.lineTo(x + 30, y + 58); for (let z = 0; z < 4; z++) c.lineTo(x + 30 - (z + .5) * 15, y + (z % 2 ? 58 : 50)); c.lineTo(x - 30, y + 58); c.closePath(); c.fill(); c.globalAlpha = 1 }
+      // nieve suave alrededor (lejos de los textos)
+      c.fillStyle = '#ffffff'; for (let k = 0; k < 70; k++) { const x = (Math.sin(k * 91.7) * .5 + .5) * w, y = 330 + (Math.sin(k * 37.3) * .5 + .5) * 900, r = 1.5 + (k % 4); c.globalAlpha = .12 + (k % 5) * .05; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill() } c.globalAlpha = 1;
+      text(c, 'Moñito', w / 2, 300, '600 58px Fraunces', CREAM, 'center');
+      c.shadowColor = '#000c'; c.shadowBlur = 24;
+      let fs = 118; c.font = `italic 500 ${fs}px Newsreader`; while (c.measureText(t.name).width > w - 120 && fs > 60) { fs -= 4; c.font = `italic 500 ${fs}px Newsreader` }
+      text(c, t.name, w / 2, 1385, `italic 500 ${fs}px Newsreader`, CREAM, 'center');
+      text(c, n ? (n === 1 ? 'Tiene 1 regalo esperando' : `Tiene ${n} regalos esperando`) : 'Todavía no tiene regalos', w / 2, 1462, '500 46px "Bricolage Grotesque"', '#dfe8e3', 'center');
+      text(c, d > 1 ? `Faltan ${d} días para abrirlos` : d === 1 ? 'Mañana se abren' : 'Hoy se abren', w / 2, 1530, 'italic 500 56px Newsreader', GOLD, 'center');
+      c.shadowBlur = 0;
+      // etiqueta de regalo con el enlace
+      const lk = prettyLink(t); let ls = 54; c.font = `700 ${ls}px "Bricolage Grotesque"`; while (c.measureText(lk).width > 700 && ls > 30) { ls -= 2; c.font = `700 ${ls}px "Bricolage Grotesque"` }
+      const tw = Math.max(c.measureText(lk).width + 170, 600), th = 200, cx = w / 2 + 20, cy = 1712;
+      c.save(); c.translate(cx, cy); c.rotate(-.03);
+      c.strokeStyle = GOLD; c.lineWidth = 4; c.beginPath(); c.moveTo(-tw / 2 + 46, 0); c.bezierCurveTo(-tw / 2 - 40, -40, -tw / 2 - 60, -150, -tw / 2 - 10, -210); c.stroke();
+      c.shadowColor = '#0009'; c.shadowBlur = 30; c.shadowOffsetY = 10; c.fillStyle = '#f6efe0';
+      c.beginPath(); c.moveTo(-tw / 2 + 60, -th / 2); c.lineTo(tw / 2 - 22, -th / 2); c.quadraticCurveTo(tw / 2, -th / 2, tw / 2, -th / 2 + 22); c.lineTo(tw / 2, th / 2 - 22); c.quadraticCurveTo(tw / 2, th / 2, tw / 2 - 22, th / 2); c.lineTo(-tw / 2 + 60, th / 2); c.lineTo(-tw / 2, 0); c.closePath(); c.fill();
+      c.shadowColor = 'transparent'; c.fillStyle = '#15291f'; c.beginPath(); c.arc(-tw / 2 + 46, 0, 13, 0, 7); c.fill();
+      c.strokeStyle = '#b8302a55'; c.lineWidth = 2; c.setLineDash([10, 8]); c.beginPath(); c.moveTo(-tw / 2 + 80, -th / 2 + 18); c.lineTo(tw / 2 - 18, -th / 2 + 18); c.moveTo(-tw / 2 + 80, th / 2 - 18); c.lineTo(tw / 2 - 18, th / 2 - 18); c.stroke(); c.setLineDash([]);
+      text(c, 'Déjame un regalo en', 40, -18, '600 40px "Bricolage Grotesque"', '#b8302a', 'center');
+      text(c, lk, 40, 52, `700 ${ls}px "Bricolage Grotesque"`, '#15211c', 'center');
+      c.restore();
     } });
   } catch (e) { R.classList.remove('on'); $('#recBar').parentElement.hidden = false; toast('No se pudo crear la imagen.', 4000); return }
   const url = URL.createObjectURL(blob), file = new File([blob], `monito-${t.id.toLowerCase()}.jpg`, { type: 'image/jpeg' });
@@ -406,7 +426,7 @@ async function makeVideo() {
   const R = $('#rec'), pv = $('#recPv'); pv.innerHTML = ''; $('#recActs').hidden = true; $('#recT').textContent = 'Grabando tu historia…'; $('#recBar').style.width = '0'; R.classList.add('on');
   await document.fonts?.load('italic 400 80px Newsreader'); await document.fonts?.load('700 60px "Bricolage Grotesque"'); await document.fonts?.load('italic 500 40px Newsreader');
   const fired = new Set(), once = (k, f) => { if (!fired.has(k)) { fired.add(k); f() } };
-  const SEC = 12, host = location.host || 'monito';
+  const SEC = 12, host = SITE.replace(/^https?:\/\//, '');
   const fade = (e, a, b) => Math.max(0, Math.min(1, (e - a) / .5, (b - e) / .5));
   const text = (c, str, x, y, font, color, a = 1, align = 'center') => { c.globalAlpha = a; c.font = font; c.fillStyle = color; c.textAlign = align; c.shadowColor = '#0009'; c.shadowBlur = 24; c.fillText(str, x, y); c.shadowBlur = 0; c.globalAlpha = 1 };
   let r, snap = null;

@@ -775,7 +775,7 @@ export function createScene(container, labelLayer) {
   }
 
   // una sola imagen vertical (para historias), más ligera que el video
-  function snapshot({ w = 1080, h = 1920, overlay }) {
+  function snapshot({ w = 1080, h = 1920, overlay, cam = { r: 15.5, y: 3.6, ty: 1.1 } }) {
     if (rec) return Promise.reject(new Error('ocupado'));
     const out = document.createElement('canvas'); out.width = w; out.height = h; const ctx = out.getContext('2d');
     const prev = { pr: renderer.getPixelRatio(), pos: camera.position.clone(), tgt: controls.target.clone(), auto: controls.autoRotate, en: controls.enabled };
@@ -783,9 +783,21 @@ export function createScene(container, labelLayer) {
     renderer.setPixelRatio(1); renderer.setSize(w, h, false); composer.setPixelRatio(1); composer.setSize(w, h);
     camera.clearViewOffset(); camera.aspect = w / h; camera.fov = 50; camera.zoom = 1; camera.updateProjectionMatrix(); lens.uniforms.aspect.value = w / h;
     labelLayer.style.visibility = 'hidden';
+    // solo el árbol, su isla y sus regalos sobre un fondo liso
+    const keep = new Set([world, tree, pile]), hid = [];
+    const hide = o => { if (!keep.has(o) && o.visible && (o.isMesh || o.isPoints || o.isGroup || o.isSprite)) { o.visible = false; hid.push(o) } };
+    scene.children.forEach(hide); world.children.forEach(hide);
+    const pv = { bg: scene.background, fog: scene.fog, exp: renderer.toneMappingExposure, st: stage.intensity, rc: rim.material.color.clone() };
+    const gp = pile.children.map(g => g.position.clone()); pile.children.forEach(g => { g.position.x *= .72; g.position.z *= .72 });
+    const bc = document.createElement('canvas'); bc.width = 540; bc.height = 960; const bx = bc.getContext('2d');
+    const rg = bx.createRadialGradient(270, 400, 20, 270, 400, 620); rg.addColorStop(0, '#2f5a4d'); rg.addColorStop(.55, '#142a21'); rg.addColorStop(1, '#0a1511'); bx.fillStyle = rg; bx.fillRect(0, 0, 540, 960);
+    bx.save(); bx.translate(270, 560); bx.scale(1, .2); const pool = bx.createRadialGradient(0, 0, 0, 0, 0, 260); pool.addColorStop(0, '#f3dca0aa'); pool.addColorStop(.5, '#e9b94944'); pool.addColorStop(1, '#e9b94900'); bx.fillStyle = pool; bx.beginPath(); bx.arc(0, 0, 260, 0, 7); bx.fill(); bx.restore();
+    const btx = new THREE.CanvasTexture(bc); btx.colorSpace = THREE.SRGBColorSpace; scene.background = btx; scene.fog = null; renderer.toneMappingExposure = 1;
+    stage.position.set(3, 12, 8); stage.target.position.set(0, 1.5, 0); stage.intensity = 6;
     return new Promise(resolve => {
-      rec = { still: true, n: 0, ctx, w, h, overlay, end: () => {
+      rec = { still: true, n: 0, ctx, w, h, overlay, cam, end: () => {
         rec = null; labelLayer.style.visibility = '';
+        hid.forEach(o => o.visible = true); pile.children.forEach((g, i) => gp[i] && g.position.copy(gp[i])); btx.dispose(); scene.background = pv.bg; scene.fog = pv.fog; renderer.toneMappingExposure = pv.exp; stage.intensity = pv.st;
         renderer.setPixelRatio(prev.pr); composer.setPixelRatio(prev.pr); resize();
         camera.position.copy(prev.pos); controls.target.copy(prev.tgt); controls.enabled = prev.en; controls.autoRotate = prev.auto;
         out.toBlob(b => resolve(b), 'image/jpeg', .9);
@@ -820,7 +832,7 @@ export function createScene(container, labelLayer) {
     auroraMat.uniforms.time.value = t; glitter.value = t; lens.uniforms.time.value = t; grainPass.uniforms.time.value = t;
     if (!focusMode && !bench && !rec) { par.x = lerp(par.x, parT.x, .04); par.y = lerp(par.y, parT.y, .04); world.rotation.y = par.x * .12; world.rotation.x = par.y * .035; }
     if (rec && rec.still) {
-      camera.position.set(Math.sin(.45) * 12.6, 4.2, Math.cos(.45) * 12.6); camera.lookAt(0, 1.7, 0); camera.updateProjectionMatrix();
+      const k = rec.cam; camera.position.set(Math.sin(.45) * k.r, k.y, Math.cos(.45) * k.r); camera.lookAt(0, k.ty, 0); camera.updateProjectionMatrix();
       composer.render();
       if (++rec.n >= 4) { rec.ctx.drawImage(renderer.domElement, 0, 0, rec.w, rec.h); rec.overlay?.(rec.ctx, rec.w, rec.h); rec.end() }
       return;
