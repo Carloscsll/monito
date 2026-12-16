@@ -473,11 +473,19 @@ export function createScene(container, labelLayer) {
         vec2 off = (uv - .5) * (ca + ring * .02);
         vec3 c = vec3(texture2D(tDiffuse, uv + off).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - off).b);
         c += vec3(1., .86, .55) * (flash + ring * .35);
-        c += (hs(uv * 1000. + fract(time) * 17.) - .5) * grain;
         gl_FragColor = vec4(c, 1.);
       }` });
   composer.addPass(lens);
   composer.addPass(new OutputPass());
+  // grano fino al final, ya en sRGB: antes de la conversión de color se volvía puntitos en los brillos
+  const grainPass = new ShaderPass({
+    uniforms: { tDiffuse: { value: null }, time: { value: 0 }, amt: { value: mobile ? 0 : .012 } },
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float time, amt; varying vec2 vUv;
+      float hs(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      void main(){ vec4 c = texture2D(tDiffuse, vUv); float l = dot(c.rgb, vec3(.299, .587, .114));
+        c.rgb += (hs(gl_FragCoord.xy + fract(time) * 61.) - .5) * amt * (1. - l * .8); gl_FragColor = c; }` });
+  grainPass.enabled = !mobile; composer.addPass(grainPass);
 
   // gifts
   const pile = new THREE.Group(); world.add(pile);
@@ -780,7 +788,7 @@ export function createScene(container, labelLayer) {
     mascot.userData.loops.forEach((l, i) => { if (!gsap.isTweening(l.rotation)) l.rotation.z = Math.sin(t * 3 + i) * .06; });
     if (t > blinkAt) { mascot.userData.eyes.forEach(e => gsap.fromTo(e.scale, { y: 1 }, { y: .1, duration: .07, yoyo: true, repeat: 1 })); blinkAt = t + 2 + Math.random() * 3.5; }
     papel.forEach((f, i) => { f.rotation.x = Math.sin(t * 1.8 + i * .7) * .28 + Math.sin(t * 3.1 + i) * .06; });
-    auroraMat.uniforms.time.value = t; glitter.value = t; lens.uniforms.time.value = t;
+    auroraMat.uniforms.time.value = t; glitter.value = t; lens.uniforms.time.value = t; grainPass.uniforms.time.value = t;
     if (!focusMode && !bench && !rec) { par.x = lerp(par.x, parT.x, .04); par.y = lerp(par.y, parT.y, .04); world.rotation.y = par.x * .12; world.rotation.x = par.y * .035; }
     if (rec) {
       const e = (performance.now() - rec.t0) / 1000, p = Math.min(1, e / rec.sec), q = ease.io(p);

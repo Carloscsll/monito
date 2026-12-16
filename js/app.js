@@ -229,7 +229,7 @@ const ownerLink = t => base() + '#o-' + t.id + '-' + keys[t.id];
 /* ---------- escena ---------- */
 let S = null;
 try {
-  const mod = await import('./scene.js?v=10');
+  const mod = await import('./scene.js?v=11');
   S = mod.createScene($('#stage'), $('#labels'));
 } catch (e) {
   console.error(e);
