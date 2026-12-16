@@ -69,7 +69,7 @@ const SFX={
   motif(){[[784,0],[988,.12],[1175,.24],[1568,.42],[1175,.62],[1568,.74]].forEach(([f,t])=>bell(f,t,.1))}
 };
 const setMuteUI=()=>{$('#mute').setAttribute('aria-label',muted?'Sonido desactivado':'Sonido activado');$('#wave').style.opacity=muted?0:1};
-$('#mute').onclick=()=>{muted=!muted;LS.set('mn-mute',muted);setMuteUI();if(!muted){SFX.chord();MUSIC.start()}else MUSIC.stop()};setMuteUI();
+$('#mute').onclick=()=>{muted=!muted;LS.set('mn-mute',muted);setMuteUI();if(!muted){unlockAudio();SFX.chord();MUSIC.start()}else{MUSIC.stop();keepAlive&&keepAlive.pause()}};setMuteUI();
 /* ---------- música de fondo: «Noche de paz» (Gruber, 1818, dominio público) en caja de música ---------- */
 const MUSIC = (() => {
   const E = .4, BAR = 6, LOOP = 27 * BAR; // corchea de 0.4 s, compás de 6/8, 24 compases + respiro
@@ -112,7 +112,7 @@ const MUSIC = (() => {
       if (++idx >= ev.length) { idx = 0; loopN++ }
     }
   }
-  function level() { if (vol && AC) vol.gain.setTargetAtTime(on ? .55 * duck : 0, AC.currentTime, on ? 1.4 : .5) }
+  function level() { if (vol && AC) vol.gain.setTargetAtTime(on ? .8 * duck : 0, AC.currentTime, on ? 1.4 : .5) }
   return {
     start() { const a = ac(); if (!a || on) return; if (!bus) build(a); on = true; t0 = a.currentTime + .3; idx = 0; loopN = 0; tick(); clearInterval(timer); timer = setInterval(tick, 150); level() },
     stop() { on = false; clearInterval(timer); level() },
@@ -121,9 +121,26 @@ const MUSIC = (() => {
   };
 })();
 // arranca con el primer toque (los navegadores no dejan sonar nada antes)
-const musicGo = () => { if (!muted && !document.hidden) MUSIC.start() };
-addEventListener('pointerdown', musicGo, { once: true }); addEventListener('keydown', musicGo, { once: true });
-document.addEventListener('visibilitychange', () => { if (document.hidden) MUSIC.stop(); else if (!muted && AC) MUSIC.start() });
+// En iPhone, Web Audio se calla con el interruptor de silencio; un <audio> mudo en bucle
+// cambia la sesión a "reproducción" y así la música sí se oye.
+let keepAlive = null;
+function silentWav() { const n = 4000, b = new ArrayBuffer(44 + n * 2), v = new DataView(b), w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  return URL.createObjectURL(new Blob([b], { type: 'audio/wav' })) }
+function unlockAudio() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback' } catch (e) { }
+  if (!keepAlive) { keepAlive = new Audio(silentWav()); keepAlive.loop = true; keepAlive.setAttribute('playsinline', ''); }
+  keepAlive.play().catch(() => { });
+}
+const UNLOCK = ['pointerup', 'touchend', 'click', 'keydown'];
+const musicGo = () => {
+  if (muted || document.hidden) return;
+  unlockAudio(); MUSIC.start(); if (AC && AC.state !== 'running') AC.resume();
+  setTimeout(() => { if (AC && AC.state === 'running') UNLOCK.forEach(t => removeEventListener(t, musicGo, true)) }, 300);
+};
+UNLOCK.forEach(t => addEventListener(t, musicGo, true));
+document.addEventListener('visibilitychange', () => { if (document.hidden) { MUSIC.stop(); keepAlive && keepAlive.pause() } else if (!muted && AC) { unlockAudio(); MUSIC.start() } });
 new MutationObserver(() => { const c = document.body.classList; MUSIC.duck(c.contains('playing') ? 0 : c.contains('reading') ? .35 : 1) }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
 
@@ -278,7 +295,7 @@ function renderHome() {
   setTimeout(() => { if (view === 'home') S.say('¡Hola! Soy Moñito. Haz tu árbol: empieza pelón y cada regalo lo decora.', 6000) }, booted ? 600 : 4600);
   const mine = Object.keys(keys);
   hud.innerHTML = `<h1>Regalos que<br>se abren<br><em>en Navidad</em></h1>
-    <p class="lead">Planta tu árbol, comparte el enlace y deja que cada persona te envuelva un regalo con una carta dentro. Todos se abren el 25 de diciembre. Ni un día antes, ni para ti.</p>
+    <p class="lead">Planta tu árbol, comparte el enlace y deja que cada persona te envuelva un regalo con una carta dentro. Todos se abren juntos el 25 de diciembre, ni un día antes.</p>
     <div class="row"><button class="btn pri" id="hCreate">Crear mi árbol</button><button class="btn sec" id="hCode">Tengo un código</button></div>
     <div class="row" style="margin-top:6px"><button class="link" id="hDemo">Abrir un regalo de muestra</button><a class="link legal" href="/legal">Privacidad y términos</a></div>
     ${mine.length ? `<div class="meta" style="margin-top:12px">Tus árboles</div><div class="chips">${mine.map(id => `<button class="chip" data-t="${esc(id)}">${esc(names[id] || id)}</button>`).join('')}</div>` : ''}`;
