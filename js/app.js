@@ -272,7 +272,7 @@ function renderHome() {
   hud.innerHTML = `<h1>Regalos que<br>se abren<br><em>en Navidad</em></h1>
     <p class="lead">Planta tu árbol, comparte el enlace y deja que cada persona te envuelva un regalo con una carta dentro. Todos se abren el 25 de diciembre. Ni un día antes, ni para ti.</p>
     <div class="row"><button class="btn pri" id="hCreate">Crear mi árbol</button><button class="btn sec" id="hCode">Tengo un código</button></div>
-    <div class="row" style="margin-top:6px"><button class="link" id="hDemo">Abrir un regalo de muestra</button></div>
+    <div class="row" style="margin-top:6px"><button class="link" id="hDemo">Abrir un regalo de muestra</button><a class="link legal" href="/legal">Privacidad y términos</a></div>
     ${mine.length ? `<div class="meta" style="margin-top:12px">Tus árboles</div><div class="chips">${mine.map(id => `<button class="chip" data-t="${esc(id)}">${esc(names[id] || id)}</button>`).join('')}</div>` : ''}`;
   $('#hCreate').onclick = openCreate; $('#hCode').onclick = () => openDlg('d-code'); $('#hDemo').onclick = () => { SFX.chord(); location.hash = 't-DEMO' };
   hud.querySelectorAll('[data-t]').forEach(b => b.onclick = () => location.hash = 't-' + b.dataset.t);
@@ -786,7 +786,7 @@ function mediaPanel() {
   }
   const pv = PROVS.filter(([id]) => payProv.includes(id)), sel = pv.find(x => x[0] === wz.prov) ? wz.prov : pv[0]?.[0];
   const choose = pv.length > 1 ? `<div class="lbl">Pagar con</div><div class="tiles pays">${pv.map(([id, l, d, art]) => `<button class="tile pay-${id}" ${pressed(sel === id)} data-prov="${id}" aria-label="Pagar con ${l}: ${d}">${art()}<small>${d}</small></button>`).join('')}</div>` : '';
-  return h + choose + `<p class="mnote pay">Pagas $${PRICE(k)} MXN${pv.length === 1 ? ' con ' + pv[0][1] : ''}. Solo quien recibe el regalo podrá verlo, a partir del 25 de diciembre. Se borra el 1 de febrero.</p>`;
+  return h + choose + `<p class="mnote pay">Pagas $${PRICE(k)} MXN${pv.length === 1 ? ' con ' + pv[0][1] : ''}. Solo quien recibe el regalo podrá verlo, a partir del 25 de diciembre. Se borra el 1 de febrero. Al pagar aceptas los <a href="/legal#terminos" target="_blank" rel="noopener">términos y la política de reembolsos</a>.</p>`;
 }
 async function mediaAction(a) {
   const k = wz.kind; $('#shErr').textContent = '';
