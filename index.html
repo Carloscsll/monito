@@ -51,7 +51,7 @@ h1,h2{font-family:var(--sans);font-weight:700;font-stretch:80%;margin:0;letter-s
 
 .hud{position:fixed;left:0;bottom:0;z-index:10;width:min(500px,100%);text-shadow:0 1px 16px #020c0dcc;padding:0 28px max(28px,env(safe-area-inset-bottom));transition:opacity .5s,transform .6s cubic-bezier(.2,.8,.2,1)}
 body.focus .hud,body.drawer .hud{opacity:0;transform:translateY(24px);pointer-events:none}
-.hud h1{font-size:clamp(46px,5.6vw,74px);line-height:.92;margin-bottom:16px;font-weight:750;font-stretch:76%;letter-spacing:-.04em;text-wrap:balance}
+.hud h1{font-size:clamp(46px,5.6vw,74px);line-height:1.04;margin-bottom:16px;font-weight:750;font-stretch:76%;letter-spacing:-.04em;text-wrap:balance}
 .hud .btn,.hud .code{text-shadow:none}
 .hud h1 em{font-style:normal;color:var(--gold)}
 .hud .lead{color:var(--soft);font-size:17px;line-height:1.5;margin:0 0 20px;max-width:32em}
@@ -172,7 +172,7 @@ body.focus .vign{opacity:1}
 .letter.on{transform:translate(-50%,-50%);opacity:1;pointer-events:auto}
 @media(max-width:520px){.letter{padding:48px 26px 24px}}
 .letter.gs{transition:none;transform:none}
-.hud h1 .wm{padding-bottom:.1em;margin-bottom:-.1em}
+.hud h1 .wm{padding:.04em 0 .12em;margin:-.04em 0 -.12em}
 #loader svg path,#loader svg rect{stroke:#ff9a8c;stroke-width:1.2}
 .count b{overflow:hidden;height:1em}.count b i{display:block;font-style:normal}
 .letter .to{font:italic 500 27px/1.2 var(--serif);color:#963a2c;margin-bottom:16px}
@@ -355,6 +355,6 @@ textarea.field.short{min-height:96px}
 <div class="toast" id="toast" role="status"></div>
 
 <script src="config.js?v=2"></script>
-<script type="module" src="js/app.js?v=13"></script>
+<script type="module" src="js/app.js?v=14"></script>
 </body>
 </html>
