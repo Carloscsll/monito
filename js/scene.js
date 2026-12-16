@@ -826,6 +826,7 @@ export function createScene(container, labelLayer) {
     getLook: () => ({ ...look }),
     setGifts, onPick: cb => { clickCb = cb; },
     focusGift, jolt, unwrap, unfocus, home, intro,
+    calm: () => { gsap.to(stage, { intensity: 3, duration: 1 }); gsap.to(renderer, { toneMappingExposure: .9, duration: 1 }); },
     showWorkbench, hideWorkbench, wrapWorkbench,
     sparkleAtTree: () => sparkle(new THREE.Vector3(0, 6, 0), '#ffe08a', 120, 3, 1.5),
     setInset: i => { inset = { left: 0, right: 0, bottom: 0, top: 0, ...i }; resize(); },

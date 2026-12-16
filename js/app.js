@@ -232,7 +232,7 @@ const ownerLink = t => base() + '#o-' + t.id + '-' + keys[t.id];
 /* ---------- escena ---------- */
 let S = null;
 try {
-  const mod = await import('./scene.js?v=13');
+  const mod = await import('./scene.js?v=14');
   S = mod.createScene($('#stage'), $('#labels'));
 } catch (e) {
   console.error(e);
@@ -256,6 +256,12 @@ addEventListener('resize', () => applyInset());
 
 /* ---------- rutas ---------- */
 async function route() {
+  // si había un regalo abierto (p. ej. con "atrás" del navegador), cerrarlo sin animación
+  if (document.body.classList.contains('focus')) {
+    typer?.kill(); typer = null; og = null; $('#lMedia').querySelectorAll('video,audio').forEach(x => x.pause());
+    const L = $('#letter'); L.classList.remove('on', 'gs'); gsap.set(L, { clearProps: 'all' }); $('#lActs').classList.remove('on');
+    document.body.classList.remove('reading', 'playing', 'focus'); S.unfocus();
+  }
   const h = location.hash.slice(1); clearInterval(poll); clearInterval(tick); closeSheet(true);
   const o = h.match(/^o-([A-Za-z0-9]{4,8})-([A-Za-z0-9]{16,64})$/);
   if (o) { const id = o[1].toUpperCase(); try { if (await store.checkOwner(id, o[2])) { keys[id] = o[2]; saveKeys(); toast('Listo, este árbol ya es tuyo en este dispositivo') } else toast(ERRS.llave_invalida) } catch (e) { toast(errMsg(e)) } history.replaceState(null, '', '#t-' + id); return openTree(id) }
@@ -592,6 +598,7 @@ async function tapGift() {
   showLetter(); busy = false;
 }
 function showLetter() {
+  S.calm();
   const L = $('#letter'), who = cur && !cur.demo && /^el árbol de /i.test(cur.name) ? cur.name.replace(/^el árbol de /i, '') : 'ti';
   $('#lTo').textContent = 'Para ' + who + ','; $('#lFrom').textContent = '— ' + (og.from || 'Alguien');
   $('#lActs').classList.remove('on'); $('#lDel').hidden = $('#lRep').hidden = !!cur.demo; $('#lDel').textContent = 'Borrar este regalo'; $('#lRep').textContent = 'Reportar'; repArm = false;
