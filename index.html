@@ -170,6 +170,18 @@ textarea.field{min-height:170px;resize:vertical;font:400 19px/1.55 var(--serif)}
 .dlg h2{font-size:34px;line-height:1;margin-bottom:8px}
 .dlg p{color:var(--muted);margin:0 0 16px;font-size:15.5px}
 .dlg .row{margin-top:18px;justify-content:flex-end}
+.dlg .lk{display:grid;gap:6px;border-radius:16px;padding:14px 16px;margin-top:10px;font-size:14px;line-height:1.35}
+.dlg .lk b{display:flex;align-items:center;gap:7px;font-size:15.5px}
+.dlg .lk span{color:var(--muted)}
+.dlg .lk code{font:600 13px/1.3 ui-monospace,Menlo,monospace;word-break:break-all;padding:8px 10px;border-radius:10px;background:#fff9}
+.dlg .lk .btn{justify-self:start;margin-top:4px}
+.dlg .lk.pub{background:#dff0e6;border:1.5px solid #2f7a52}
+.dlg .lk.pub b{color:#1f5c3c}
+.dlg .lk.priv{background:#f7e6e2;border:1.5px dashed #b0473a}
+.dlg .lk.priv b{color:#93362b}
+.dlg .lk.priv svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.dlg .lk.priv code{filter:blur(4px);user-select:none;transition:filter .3s}
+.dlg .lk.priv code.show{filter:none}
 @keyframes fade{from{opacity:0}}
 @keyframes pop{from{opacity:0;transform:translateY(16px) scale(.97)}}
 
@@ -380,10 +392,27 @@ textarea.field.short{min-height:96px}
 </form></div>
 
 <div class="dlg" id="d-key" role="dialog" aria-modal="true" aria-labelledby="dkT"><div class="card">
-  <h2 id="dkT">Guarda tu enlace secreto</h2>
-  <p>Tu árbol quedó plantado. Este enlace es tu llave: con él abres tus regalos desde cualquier teléfono o computadora. No lo compartas. Si lo pierdes, no hay forma de recuperarlo.</p>
-  <input class="field" id="keyLink" readonly style="font-size:13px">
-  <div class="row"><button class="btn line" data-close>Ya lo guardé</button><button class="btn dark" id="keyCopy">Copiar enlace</button></div>
+  <h2 id="dkT">¡Tu árbol está listo!</h2>
+  <p>Tienes dos enlaces. Solo uno se comparte.</p>
+  <div class="lk pub">
+    <b>Para tus amigos</b>
+    <span>Este es el que publicas en WhatsApp o en tus historias.</span>
+    <code id="keyPub"></code>
+    <button class="btn dark" id="keyPubCopy">Copiar enlace para amigos</button>
+  </div>
+  <div class="lk priv">
+    <b><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V7.5a3.5 3.5 0 017 0v3"/></svg>Tu llave secreta. No la publiques</b>
+    <span>Sirve para abrir tus regalos desde otro teléfono. Quien la tenga puede leerlos, así que guárdala en tus notas.</span>
+    <code id="keyLink"></code>
+    <button class="btn line" id="keyCopy">Guardar mi llave</button>
+  </div>
+  <div class="row"><button class="btn line" data-close>Listo</button></div>
+</div></div>
+
+<div class="dlg" id="d-claim" role="dialog" aria-modal="true" aria-labelledby="dcT"><div class="card">
+  <h2 id="dcT">Este enlace es privado</h2>
+  <p>Es la llave de la persona dueña de este árbol. Si te lo pasaron para que dejes un regalo, entra como invitado: tu regalo llega igual.</p>
+  <div class="row"><button class="btn line" id="claimMine">Es mi árbol</button><button class="btn dark" id="claimGuest">Dejar un regalo</button></div>
 </div></div>
 
 <div id="rec" role="dialog" aria-modal="true" aria-label="Video para historias"><div class="box">
@@ -403,6 +432,6 @@ textarea.field.short{min-height:96px}
 <div class="toast" id="toast" role="status"></div>
 
 <script src="config.js?v=2"></script>
-<script type="module" src="js/app.js?v=41"></script>
+<script type="module" src="js/app.js?v=42"></script>
 </body>
 </html>

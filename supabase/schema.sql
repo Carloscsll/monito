@@ -518,3 +518,17 @@ select cron.schedule('monito-limpieza', '*/10 * * * *', $cron$
     headers := '{"Content-Type":"application/json"}'::jsonb,
     body := '{"action":"cleanup"}'::jsonb)
 $cron$);
+
+-- ---------- cambiar la llave secreta ----------
+-- Si el dueño publicó su enlace secreto por error, genera una llave nueva: la anterior deja de servir en todos lados.
+create or replace function public.rotate_owner_key(p_tree text, p_key text)
+returns text language plpgsql volatile security definer set search_path = public, pg_catalog as $$
+declare v_key text;
+begin
+  if not _is_owner(p_tree, p_key) then raise exception 'llave_invalida'; end if;
+  v_key := replace(gen_random_uuid()::text, '-', '');
+  update trees set owner_key_hash = _hash_key(v_key) where id = upper(p_tree);
+  return v_key;
+end $$;
+revoke all on function public.rotate_owner_key(text,text) from public;
+grant execute on function public.rotate_owner_key(text,text) to anon, authenticated;

@@ -235,6 +235,7 @@ const store = {
     if (API) return rpc('set_tree_look', { p_tree: id, p_key: keys[id], p_style: style, p_shape: l.shape, p_foliage: l.foliage, p_topper: l.topper, p_lights: l.lights });
     if (local.trees[id]) { local.trees[id].style = style; local.trees[id].look = { ...l }; saveLocal() }
   },
+  async rotateKey(id) { if (API) return rpc('rotate_owner_key', { p_tree: id, p_key: keys[id] }); return 'L' + Math.random().toString(36).slice(2).padEnd(18, 'x') },
   async checkOwner(id, key) { if (API) return rpc('check_owner', { p_tree: id, p_key: key }); return !!local.trees[id] },
   async markOpened(id, gid) { if (id === 'DEMO') { demoOpened.add(gid); return } if (API) { try { await rpc('mark_opened', { p_tree: id, p_key: keys[id], p_gift: gid }) } catch (e) { console.warn(e) } } else { const g = (local.gifts[id] || []).find(x => x.id === gid); if (g) { g.opened = true; saveLocal() } } },
   async reportGift(id, gid) { if (API) return rpc('report_gift', { p_tree: id, p_key: keys[id], p_gift: gid, p_reason: 'contenido ofensivo' }); local.gifts[id] = (local.gifts[id] || []).filter(x => x.id !== gid); saveLocal() },
@@ -248,7 +249,9 @@ const SITE = /^(localhost|127\.|\[::1\])/.test(location.host) ? 'https://monito-
 const friendLink = t => SITE + '/' + t.id;
 const shareMsg = () => '¡Hola! 🎄 Armé mi arbolito de Navidad en Moñito. ¿Me dejas un regalito? Puede ser una cartita, una foto o lo que tú quieras. Lo abro hasta el 25 de diciembre, así que va a ser sorpresa 🎁';
 const prettyLink = t => friendLink(t).replace(/^https?:\/\//, '');
-const ownerLink = t => base() + '#o-' + t.id + '-' + keys[t.id];
+// el enlace de dueño dice "llave-secreta" para que nadie lo confunda con el de amigos
+const ownerLink = t => base() + '#llave-secreta-' + t.id + '-' + keys[t.id];
+const OWNER_RE = /(?:^|#)(?:o|llave-secreta)-([A-Za-z0-9]{4,8})-([A-Za-z0-9]{16,64})/;
 
 /* ---------- escena ---------- */
 let S = null;
@@ -287,8 +290,14 @@ async function route() {
     document.body.classList.remove('reading', 'playing', 'focus'); S.unfocus();
   }
   const h = location.hash.slice(1); clearInterval(poll); clearInterval(tick); closeSheet(true);
-  const o = h.match(/^o-([A-Za-z0-9]{4,8})-([A-Za-z0-9]{16,64})$/);
-  if (o) { const id = o[1].toUpperCase(); try { if (await store.checkOwner(id, o[2])) { keys[id] = o[2]; saveKeys(); toast('Listo, este árbol ya es tuyo en este dispositivo') } else toast(ERRS.llave_invalida) } catch (e) { toast(errMsg(e)) } history.replaceState(null, '', '#t-' + id); return openTree(id) }
+  const o = h.match(OWNER_RE);
+  if (o) {
+    // quitar la llave de la barra de direcciones de inmediato
+    const id = o[1].toUpperCase(), k = o[2]; history.replaceState(null, '', '#t-' + id);
+    if (keys[id] === k) return openTree(id);
+    // en un dispositivo nuevo, primero se ve como invitado y se pregunta: así un enlace publicado por error no convierte en dueño a cualquiera
+    await openTree(id); if (cur && cur.id === id) askClaim(id, k); return;
+  }
   if (h.startsWith('t-')) return openTree(h.slice(2).toUpperCase());
   renderHome();
 }
@@ -507,7 +516,8 @@ function renderTree() {
   const copy = async (v, msg) => { try { await navigator.clipboard.writeText(v); toast(msg) } catch (e) { toast(v, 6000) } SFX.pop() };
   on('#copyLink', () => copy(friendLink(t), 'Enlace copiado. Pásalo a tus amigos'));
   on('#nativeShare', async () => { try { await navigator.share({ title: t.name, text: shareMsg(), url: friendLink(t) }) } catch (e) { } });
-  on('#copyOwner', () => copy(ownerLink(t), 'Enlace de dueño copiado. No lo compartas'));
+  on('#copyOwner', () => copy(ownerLink(t), 'Llave copiada. Pégala en tus notas, no en tus redes'));
+  on('#rotKey', () => rotateKey(t));
   applyInset(); revealHud(lastHud === 't' + t.id); lastHud = 't' + t.id;
 }
 const firstViewOf = t => lastHud !== 't' + t.id;
@@ -522,7 +532,7 @@ function setHudMin(v) {
   st.addEventListener('pointermove', e => { if (down && !hudMin && view === 'tree' && isMobile() && !document.body.classList.contains('focus') && !$('#sheet').classList.contains('on') && Math.hypot(e.clientX - sx, e.clientY - sy) > 18) { down = false; setHudMin(true) } });
   addEventListener('pointerup', () => { down = false });
 }
-const shareHTML = t => `<div class="share"><button class="btn pri" id="copyLink">Copiar enlace</button>${t.demo ? '' : '<button class="btn sec" id="mkStory">Crear historia</button>'}<a class="btn sec" href="https://wa.me/?text=${encodeURIComponent(shareMsg() + '\n\n' + friendLink(t))}" target="_blank" rel="noopener">WhatsApp</a>${navigator.share ? '<button class="btn sec" id="nativeShare">Compartir</button>' : ''}<span class="code">${esc(t.id)}</span></div><details><summary>Abrir tu árbol en otro dispositivo</summary><p style="margin:4px 0 10px">Este enlace te hace dueño del árbol. Guárdalo y no lo compartas.</p><button class="btn sec" id="copyOwner">Copiar enlace de dueño</button></details>`;
+const shareHTML = t => `<div class="share"><button class="btn pri" id="copyLink">Copiar enlace</button>${t.demo ? '' : '<button class="btn sec" id="mkStory">Crear historia</button>'}<a class="btn sec" href="https://wa.me/?text=${encodeURIComponent(shareMsg() + '\n\n' + friendLink(t))}" target="_blank" rel="noopener">WhatsApp</a>${navigator.share ? '<button class="btn sec" id="nativeShare">Compartir</button>' : ''}<span class="code">${esc(t.id)}</span></div><details><summary>Tu llave secreta (no la publiques)</summary><p style="margin:4px 0 10px">Sirve para abrir tus regalos desde otro teléfono. No es para compartir: quien la tenga puede leer tus regalos. Para tus amigos usa siempre <b>Copiar enlace</b>.</p><div class="row"><button class="btn sec" id="copyOwner">Guardar mi llave</button><button class="link" id="rotKey">¿La publicaste por error? Cambiarla</button></div></details>`;
 
 S.onPick(id => {
   if (id === '__focus') return tapGift();
@@ -771,9 +781,29 @@ function openDlg(id) { lastFocus = document.activeElement; const d = $('#' + id)
 function closeDlg() { document.querySelectorAll('.dlg.on').forEach(d => d.classList.remove('on')); document.querySelectorAll('.err').forEach(e => e.textContent = ''); lastFocus?.focus?.() }
 document.querySelectorAll('[data-close]').forEach(b => b.onclick = closeDlg);
 document.querySelectorAll('.dlg').forEach(d => d.addEventListener('click', e => { if (e.target === d) closeDlg() }));
-$('#fCode').onsubmit = e => { e.preventDefault(); const raw = $('#kCode').value.trim(); const o = raw.match(/o-([A-Za-z0-9]{4,8})-([A-Za-z0-9]{16,64})/); if (o) { closeDlg(); location.hash = 'o-' + o[1] + '-' + o[2]; return }
+$('#fCode').onsubmit = e => { e.preventDefault(); const raw = $('#kCode').value.trim(); const o = raw.match(OWNER_RE); if (o) { closeDlg(); location.hash = 'llave-secreta-' + o[1] + '-' + o[2]; return }
   const c = (raw.match(/t-([A-Za-z0-9]{4,8})/)?.[1] || raw).toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length < 4) { $('#kErr').textContent = 'Ese código se ve incompleto.'; return } closeDlg(); location.hash = 't-' + c };
-$('#keyCopy').onclick = async () => { const v = $('#keyLink').value; try { await navigator.clipboard.writeText(v); toast('Enlace de dueño copiado') } catch (e) { $('#keyLink').select(); toast('Selecciónalo y cópialo') } SFX.pop() };
+const clip = async (v, msg) => { try { await navigator.clipboard.writeText(v); toast(msg, 4200) } catch (e) { toast(v, 8000) } SFX.pop() };
+$('#keyCopy').onclick = () => { $('#keyLink').classList.add('show'); clip(cur && keys[cur.id] ? ownerLink(cur) : '', 'Llave copiada. Pégala en tus notas, no en tus redes') };
+$('#keyPubCopy').onclick = () => cur && clip(friendLink(cur), 'Enlace para amigos copiado. Este sí compártelo');
+function askClaim(id, k) {
+  $('#claimGuest').onclick = () => { closeDlg(); setTimeout(startWizard, 250) };
+  $('#claimMine').onclick = async () => {
+    closeDlg();
+    try { if (await store.checkOwner(id, k)) { keys[id] = k; saveKeys(); toast('Listo, este árbol ya es tuyo en este dispositivo'); return openTree(id) } toast(ERRS.llave_invalida) } catch (e) { toast(errMsg(e)) }
+  };
+  // esperar a que termine la pantalla de carga para que el aviso se lea bien
+  const show = () => { if (!$('#loader').classList.contains('off')) return setTimeout(show, 200); openDlg('d-claim'); setTimeout(() => $('#claimGuest').focus(), 120) };
+  setTimeout(show, 500);
+}
+async function rotateKey(t) {
+  if (!confirm('Se crea una llave nueva y la anterior deja de funcionar en todos lados, también en tus otros teléfonos. ¿Cambiarla?')) return;
+  try {
+    const k = await store.rotateKey(t.id); if (!k) throw new Error('x');
+    keys[t.id] = k; saveKeys(); $('#keyPub').textContent = prettyLink(t); $('#keyLink').textContent = ownerLink(t).replace(/^https?:\/\//, ''); $('#keyLink').classList.remove('show');
+    openDlg('d-key'); $('#dkT').textContent = 'Llave nueva lista'; toast('La llave anterior ya no sirve');
+  } catch (e) { toast(/function|404|PGRST/i.test(String(e?.message)) ? 'Esta opción se activa en unos minutos. Inténtalo más tarde.' : errMsg(e)) }
+}
 
 /* ---------- panel lateral ---------- */
 let sheetMode = null, step = 0, wz = {}, newTree = {};
@@ -866,7 +896,7 @@ async function createSubmit() {
   try { r = await store.createTree(name, date, newTree.style); keys[r.id] = r.owner_key; await store.setLook(r.id, newTree.style, newTree.look) } catch (e) { $('#shErr').textContent = errMsg(e); btn.disabled = false; return }
   btn.disabled = false; keys[r.id] = r.owner_key; names[r.id] = name; saveKeys(); closeSheet(true); SFX.magic();
   history.replaceState(null, '', '#t-' + r.id); await openTree(r.id); S.sparkleAtTree(); burst('stars');
-  $('#keyLink').value = ownerLink(cur); setTimeout(() => openDlg('d-key'), 900);
+  $('#dkT').textContent = '¡Tu árbol está listo!'; $('#keyPub').textContent = prettyLink(cur); $('#keyLink').textContent = ownerLink(cur).replace(/^https?:\/\//, ''); $('#keyLink').classList.remove('show'); setTimeout(() => openDlg('d-key'), 900);
 }
 
 /* foto, audio o video de paga */
